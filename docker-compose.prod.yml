@@ -1,42 +1,24 @@
 services:
-  postgres:
-    image: postgres:17-alpine
-    container_name: game-belajar-postgres
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER: ${DB_USER:-user_game}
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-game_pintar_2026}
-      POSTGRES_DB: ${DB_NAME:-game_belajar}
-      TZ: Asia/Jakarta
-    volumes:
-      - pgdata:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-user_game} -d ${DB_NAME:-game_belajar}"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-
   app:
     image: ghcr.io/zainudinarab/game-belajar-anak:latest
     container_name: game-belajar-app
     restart: unless-stopped
-    depends_on:
-      postgres:
-        condition: service_healthy
     ports:
       - "${APP_PORT:-8085}:8085"
     environment:
       APP_PORT: 8085
-      DB_HOST: postgres
-      DB_PORT: 5432
-      DB_USER: ${DB_USER:-user_game}
-      DB_PASSWORD: ${DB_PASSWORD:-game_pintar_2026}
+      DB_HOST: ${DB_HOST:-postgres_db}
+      DB_PORT: ${DB_PORT:-5432}
+      DB_USER: ${DB_USER:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:-postgres}
       DB_NAME: ${DB_NAME:-game_belajar}
-      DB_SSLMODE: disable
+      DB_SSLMODE: ${DB_SSLMODE:-disable}
       JWT_SECRET: ${JWT_SECRET:-ganti-rahasia-game-belajar-anak-2026}
       SEED_DUMMY: ${SEED_DUMMY:-false}
       TZ: Asia/Jakarta
+    networks:
+      - app_shared_net
 
-volumes:
-  pgdata:
-
+networks:
+  app_shared_net:
+    external: true
