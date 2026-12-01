@@ -9,8 +9,8 @@ services:
       APP_PORT: 8085
       DB_HOST: ${DB_HOST:-postgres_db}
       DB_PORT: ${DB_PORT:-5432}
-      DB_USER: ${DB_USER:-postgres}
-      DB_PASSWORD: ${DB_PASSWORD:-postgres}
+      DB_USER: ${DB_USER:-user_game}
+      DB_PASSWORD: ${DB_PASSWORD:-game_pintar_2026}
       DB_NAME: ${DB_NAME:-game_belajar}
       DB_SSLMODE: ${DB_SSLMODE:-disable}
       JWT_SECRET: ${JWT_SECRET:-ganti-rahasia-game-belajar-anak-2026}
