@@ -114,3 +114,19 @@ type RewardLog struct {
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
+
+// StudyLog menyimpan riwayat sesi belajar/bermain anak per ronde untuk pemantauan orang tua.
+type StudyLog struct {
+	ID             int64     `gorm:"primaryKey;autoIncrement" json:"id"`
+	UserID         int64     `gorm:"not null;index" json:"user_id"`
+	Mode           string    `gorm:"size:30;not null;default:'level'" json:"mode"`
+	WorldID        string    `gorm:"size:50;index" json:"world_id"`
+	MataPelajaran  string    `gorm:"size:60;index" json:"mata_pelajaran"`
+	Level          int       `gorm:"not null;default:1" json:"level"`
+	TotalQuestions int       `gorm:"not null;default:0" json:"total_questions"`
+	CorrectCount   int       `gorm:"not null;default:0" json:"correct_count"`
+	IslandStars    int       `gorm:"not null;default:0" json:"island_stars"`
+	StarsEarned    int       `gorm:"not null;default:0" json:"stars_earned"`
+	DiamondsEarned int       `gorm:"not null;default:0" json:"diamonds_earned"`
+	CreatedAt      time.Time `gorm:"index" json:"created_at"`
+}

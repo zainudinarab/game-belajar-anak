@@ -14,7 +14,7 @@ import (
 // ResetAllData menghapus seluruh isi tabel aplikasi secara bersih dan mereset sequence ID.
 func ResetAllData(db *gorm.DB) error {
 	log.Println("Menghapus seluruh data di database...")
-	return db.Exec(`TRUNCATE TABLE reward_logs, questions, users, master_kelas, master_mapel, master_jenjang, master_worlds RESTART IDENTITY CASCADE`).Error
+	return db.Exec(`TRUNCATE TABLE study_logs, reward_logs, questions, users, master_kelas, master_mapel, master_jenjang, master_worlds RESTART IDENTITY CASCADE`).Error
 }
 
 // SeedUtama mengisi data inti aplikasi: Master Jenjang, Kelas, Mapel, Dunia awal, dan akun Superadmin.

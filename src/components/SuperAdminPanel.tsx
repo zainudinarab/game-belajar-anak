@@ -14,7 +14,7 @@ import { gameApi, type ApiUser } from '../api/client'
 
 interface SuperAdminPanelProps {
   currentUserId: number
-  onOpenThroneTab: (tab: 'approvals' | 'children' | 'banksoal' | 'kurikulum') => void
+  onOpenThroneTab: (tab: 'approvals' | 'rapor' | 'children' | 'banksoal' | 'kurikulum') => void
 }
 
 export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({

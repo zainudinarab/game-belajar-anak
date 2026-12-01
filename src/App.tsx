@@ -160,7 +160,7 @@ export function App() {
   const [authLoading, setAuthLoading] = useState(false)
   const [importModalOpen, setImportModalOpen] = useState(false)
   const [promptModalOpen, setPromptModalOpen] = useState(false)
-  const [throneTab, setThroneTab] = useState<'approvals' | 'children' | 'banksoal' | 'kurikulum'>('approvals')
+  const [throneTab, setThroneTab] = useState<'approvals' | 'rapor' | 'children' | 'banksoal' | 'kurikulum'>('approvals')
 
   const [progress, setProgress] = useState<PlayerProgress>(() => {
     try {
@@ -516,7 +516,56 @@ export function App() {
           },
         }))
       }
+      if (authUser && getToken()) {
+        const subjectSet = new Set(levelQuestions.map((q) => getQuestionSubject(q)))
+        const mapelName =
+          selectedMapel !== 'ALL'
+            ? selectedMapel
+            : subjectSet.size === 1
+              ? Array.from(subjectSet)[0]
+              : activeWorldInfo?.title || 'Campuran'
+        gameApi
+          .recordStudyLog({
+            mode: playContext.mode,
+            world_id: playContext.mode === 'level' ? activeWorld : playContext.quickGameType,
+            mata_pelajaran: mapelName,
+            level: playContext.mode === 'level' ? activeLevel : 1,
+            total_questions: levelQuestions.length,
+            correct_count: sessionCorrect,
+            island_stars: playContext.mode === 'level' ? earnedIslandStars : 0,
+            stars_earned: sessionStars,
+            diamonds_earned: sessionDiamonds,
+          })
+          .catch(() => {})
+      }
       setLevelDone(true)
+    }
+  }
+
+  const awardArcadeStars = (
+    arcadeMode: 'timeattack' | 'memory' | 'duel',
+    starsEarned: number,
+    diamondsEarned: number
+  ) => {
+    setProgress((prev) => ({
+      ...prev,
+      stars: prev.stars + starsEarned,
+      diamonds: prev.diamonds + diamondsEarned,
+    }))
+    if (authUser && getToken()) {
+      gameApi
+        .recordStudyLog({
+          mode: arcadeMode,
+          world_id: arcadeMode,
+          mata_pelajaran: selectedMapel !== 'ALL' ? selectedMapel : 'Mode Arkade',
+          level: 1,
+          total_questions: 0,
+          correct_count: 0,
+          island_stars: 0,
+          stars_earned: starsEarned,
+          diamonds_earned: diamondsEarned,
+        })
+        .catch(() => {})
     }
   }
 
@@ -1138,11 +1187,7 @@ export function App() {
                   setScreen('home')
                 }}
                 onEarnStars={(s) =>
-                  setProgress((prev) => ({
-                    ...prev,
-                    stars: prev.stars + s,
-                    diamonds: prev.diamonds + Math.max(1, Math.floor(s / 10)),
-                  }))
+                  awardArcadeStars('timeattack', s, Math.max(1, Math.floor(s / 10)))
                 }
               />
             )}
@@ -1153,13 +1198,7 @@ export function App() {
                   playClick(muted)
                   setScreen('home')
                 }}
-                onEarnStars={(s) =>
-                  setProgress((prev) => ({
-                    ...prev,
-                    stars: prev.stars + s,
-                    diamonds: prev.diamonds + 3,
-                  }))
-                }
+                onEarnStars={(s) => awardArcadeStars('memory', s, 3)}
               />
             )}
             {screen === 'duel' && (
@@ -1169,13 +1208,7 @@ export function App() {
                   playClick(muted)
                   setScreen('home')
                 }}
-                onEarnStars={(s) =>
-                  setProgress((prev) => ({
-                    ...prev,
-                    stars: prev.stars + s,
-                    diamonds: prev.diamonds + 2,
-                  }))
-                }
+                onEarnStars={(s) => awardArcadeStars('duel', s, 2)}
               />
             )}
 

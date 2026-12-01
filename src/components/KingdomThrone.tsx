@@ -15,6 +15,7 @@ import {
 import { QuestionImportModal, exportQuestionsToJson } from './QuestionImportModal'
 import { PromptGeneratorModal } from './PromptGeneratorModal'
 import { QuestionFormModal } from './QuestionFormModal'
+import { ParentMonitorPanel } from './ParentMonitorPanel'
 import {
   gameApi,
   type ApiRewardLog,
@@ -42,7 +43,7 @@ const WORLD_THEMES = [
   { label: 'Indigo Malam', gradient: 'from-indigo-500 to-purple-700', badgeBg: 'bg-indigo-100 text-indigo-800' },
 ]
 
-type ThroneTab = 'approvals' | 'children' | 'banksoal' | 'kurikulum'
+type ThroneTab = 'approvals' | 'rapor' | 'children' | 'banksoal' | 'kurikulum'
 
 interface KingdomThroneProps {
   questions: Question[]
@@ -69,6 +70,7 @@ export const KingdomThrone: React.FC<KingdomThroneProps> = ({
   const [masterWorlds, setMasterWorlds] = useState<MasterWorld[]>([])
   const [loading, setLoading] = useState(true)
   const [tab, setTab] = useState<ThroneTab>(initialTab)
+  const [selectedMonitorChildId, setSelectedMonitorChildId] = useState<number | null>(null)
   const [importModalOpen, setImportModalOpen] = useState(false)
   const [promptModalOpen, setPromptModalOpen] = useState(false)
   const [questionModalOpen, setQuestionModalOpen] = useState(false)
@@ -295,6 +297,17 @@ export const KingdomThrone: React.FC<KingdomThroneProps> = ({
         </button>
         <button
           type="button"
+          onClick={() => setTab('rapor')}
+          className={`px-4 py-2.5 rounded-2xl text-xs font-black cursor-pointer transition ${
+            tab === 'rapor'
+              ? 'bg-slate-900 text-white'
+              : 'bg-white border-2 border-slate-200 text-slate-700'
+          }`}
+        >
+          📊 Rapor &amp; Pantau Anak
+        </button>
+        <button
+          type="button"
           onClick={() => setTab('children')}
           className={`px-4 py-2.5 rounded-2xl text-xs font-black cursor-pointer transition ${
             tab === 'children'
@@ -395,6 +408,16 @@ export const KingdomThrone: React.FC<KingdomThroneProps> = ({
         </div>
       )}
 
+      {/* TAB 1B: RAPOR & PEMANTAUAN BELAJAR ANAK */}
+      {tab === 'rapor' && (
+        <ParentMonitorPanel
+          childrenList={children}
+          worldOptions={worldOptions}
+          selectedChildId={selectedMonitorChildId}
+          onSelectChild={setSelectedMonitorChildId}
+        />
+      )}
+
       {/* TAB 2: KELOLA KSATRIA / ANAK & KATEGORI SOALNYA */}
       {tab === 'children' && (
         <div className="space-y-5">
@@ -425,6 +448,16 @@ export const KingdomThrone: React.FC<KingdomThroneProps> = ({
                           </div>
                         </div>
                       </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedMonitorChildId(ch.id)
+                          setTab('rapor')
+                        }}
+                        className="px-3 py-1.5 rounded-xl bg-sky-100 hover:bg-sky-200 text-sky-900 font-black text-[11px] cursor-pointer"
+                      >
+                        📊 Lihat Rapor Belajar
+                      </button>
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-5 gap-2.5">

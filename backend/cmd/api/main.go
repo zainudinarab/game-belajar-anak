@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -30,6 +31,195 @@ func getEnv(key, fallback string) string {
 
 func isManagerRole(role string) bool {
 	return role == "ORANG_TUA" || role == "GURU" || role == "SUPERADMIN"
+}
+
+type subjectReportStat struct {
+	MataPelajaran  string `json:"mata_pelajaran"`
+	Sessions       int    `json:"sessions"`
+	TotalQuestions int    `json:"total_questions"`
+	CorrectCount   int    `json:"correct_count"`
+	Accuracy       int    `json:"accuracy"`
+	StarsEarned    int    `json:"stars_earned"`
+}
+
+type worldStarStat struct {
+	WorldID        string `json:"world_id"`
+	IslandsCleared int    `json:"islands_cleared"`
+	ThreeStars     int    `json:"three_stars"`
+	TwoStars       int    `json:"two_stars"`
+	TotalStars     int    `json:"total_stars"`
+}
+
+func loadAccessibleChild(c *gin.Context, db *gorm.DB, childID int64) (*models.User, bool) {
+	role := c.GetString("role")
+	uid := c.GetInt64("user_id")
+	if !isManagerRole(role) {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "Hanya Raja (Orang Tua/Guru) yang dapat memantau anak"})
+		return nil, false
+	}
+	var child models.User
+	if err := db.First(&child, childID).Error; err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "Data anak tidak ditemukan"})
+		return nil, false
+	}
+	if role != "SUPERADMIN" && (child.ParentID == nil || *child.ParentID != uid) {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "Anda tidak berhak memantau akun anak ini"})
+		return nil, false
+	}
+	return &child, true
+}
+
+func buildChildReport(db *gorm.DB, child *models.User) gin.H {
+	levelStarsMap := map[string]int{}
+	if strings.TrimSpace(child.LevelStars) != "" {
+		_ = json.Unmarshal([]byte(child.LevelStars), &levelStarsMap)
+	}
+	completedLevels := []string{}
+	if strings.TrimSpace(child.CompletedLevels) != "" {
+		_ = json.Unmarshal([]byte(child.CompletedLevels), &completedLevels)
+	}
+
+	threeStarIslands := 0
+	twoStarIslands := 0
+	totalIslandStars := 0
+	worldAgg := map[string]*worldStarStat{}
+	ensureWorld := func(worldID string) *worldStarStat {
+		if worldID == "" {
+			worldID = "umum"
+		}
+		if w, ok := worldAgg[worldID]; ok {
+			return w
+		}
+		w := &worldStarStat{WorldID: worldID}
+		worldAgg[worldID] = w
+		return w
+	}
+
+	seenKeys := map[string]bool{}
+	for key, stars := range levelStarsMap {
+		seenKeys[key] = true
+		if stars >= 3 {
+			threeStarIslands++
+		} else if stars == 2 {
+			twoStarIslands++
+		}
+		totalIslandStars += stars
+		worldID := key
+		if idx := strings.LastIndex(key, "-"); idx > 0 {
+			worldID = key[:idx]
+		}
+		w := ensureWorld(worldID)
+		w.IslandsCleared++
+		w.TotalStars += stars
+		if stars >= 3 {
+			w.ThreeStars++
+		} else if stars == 2 {
+			w.TwoStars++
+		}
+	}
+	for _, key := range completedLevels {
+		if seenKeys[key] {
+			continue
+		}
+		seenKeys[key] = true
+		worldID := key
+		if idx := strings.LastIndex(key, "-"); idx > 0 {
+			worldID = key[:idx]
+		}
+		w := ensureWorld(worldID)
+		w.IslandsCleared++
+	}
+
+	worldStars := make([]worldStarStat, 0, len(worldAgg))
+	for _, w := range worldAgg {
+		worldStars = append(worldStars, *w)
+	}
+	sort.Slice(worldStars, func(i, j int) bool {
+		return worldStars[i].WorldID < worldStars[j].WorldID
+	})
+
+	var logs []models.StudyLog
+	db.Where("user_id = ?", child.ID).Order("id DESC").Find(&logs)
+
+	totalQuestions := 0
+	totalCorrect := 0
+	subjectAgg := map[string]*subjectReportStat{}
+	for _, item := range logs {
+		totalQuestions += item.TotalQuestions
+		totalCorrect += item.CorrectCount
+		subj := strings.TrimSpace(item.MataPelajaran)
+		if subj == "" {
+			subj = "Umum"
+		}
+		st, ok := subjectAgg[subj]
+		if !ok {
+			st = &subjectReportStat{MataPelajaran: subj}
+			subjectAgg[subj] = st
+		}
+		st.Sessions++
+		st.TotalQuestions += item.TotalQuestions
+		st.CorrectCount += item.CorrectCount
+		st.StarsEarned += item.StarsEarned
+	}
+
+	subjectStats := make([]subjectReportStat, 0, len(subjectAgg))
+	weakSubjects := make([]subjectReportStat, 0)
+	for _, st := range subjectAgg {
+		if st.TotalQuestions > 0 {
+			st.Accuracy = (st.CorrectCount*100 + st.TotalQuestions/2) / st.TotalQuestions
+		}
+		subjectStats = append(subjectStats, *st)
+		if st.TotalQuestions > 0 && st.Accuracy < 75 {
+			weakSubjects = append(weakSubjects, *st)
+		}
+	}
+	sort.Slice(subjectStats, func(i, j int) bool {
+		if subjectStats[i].TotalQuestions != subjectStats[j].TotalQuestions {
+			return subjectStats[i].TotalQuestions > subjectStats[j].TotalQuestions
+		}
+		return subjectStats[i].MataPelajaran < subjectStats[j].MataPelajaran
+	})
+	sort.Slice(weakSubjects, func(i, j int) bool {
+		return weakSubjects[i].Accuracy < weakSubjects[j].Accuracy
+	})
+	if len(weakSubjects) > 5 {
+		weakSubjects = weakSubjects[:5]
+	}
+
+	overallAccuracy := 0
+	if totalQuestions > 0 {
+		overallAccuracy = (totalCorrect*100 + totalQuestions/2) / totalQuestions
+	}
+
+	var lastPlayedAt *time.Time
+	if len(logs) > 0 {
+		t := logs[0].CreatedAt
+		lastPlayedAt = &t
+	}
+
+	recentLogs := logs
+	if len(recentLogs) > 20 {
+		recentLogs = logs[:20]
+	}
+
+	return gin.H{
+		"child": child,
+		"summary": gin.H{
+			"total_sessions":        len(logs),
+			"total_questions":       totalQuestions,
+			"total_correct":         totalCorrect,
+			"overall_accuracy":      overallAccuracy,
+			"total_islands_cleared": len(seenKeys),
+			"three_star_islands":    threeStarIslands,
+			"two_star_islands":      twoStarIslands,
+			"total_island_stars":    totalIslandStars,
+			"last_played_at":        lastPlayedAt,
+		},
+		"subject_stats": subjectStats,
+		"weak_subjects": weakSubjects,
+		"world_stars":   worldStars,
+		"recent_logs":   recentLogs,
+	}
 }
 
 func validateFormalQuestionClass(modeTema, kelas string) error {
@@ -146,6 +336,7 @@ func main() {
 		&models.User{},
 		&models.Question{},
 		&models.RewardLog{},
+		&models.StudyLog{},
 	); err != nil {
 		log.Fatalf("Gagal AutoMigrate: %v", err)
 	}
@@ -326,6 +517,64 @@ func main() {
 			c.JSON(http.StatusOK, gin.H{"success": true, "message": "Progres tersimpan"})
 		})
 
+		v1.POST("/player/study-logs", authMiddleware, func(c *gin.Context) {
+			uid := c.GetInt64("user_id")
+			var req struct {
+				Mode           string `json:"mode"`
+				WorldID        string `json:"world_id"`
+				MataPelajaran  string `json:"mata_pelajaran"`
+				Level          int    `json:"level"`
+				TotalQuestions int    `json:"total_questions"`
+				CorrectCount   int    `json:"correct_count"`
+				IslandStars    int    `json:"island_stars"`
+				StarsEarned    int    `json:"stars_earned"`
+				DiamondsEarned int    `json:"diamonds_earned"`
+			}
+			if err := c.ShouldBindJSON(&req); err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "Data sesi belajar tidak valid"})
+				return
+			}
+			if req.TotalQuestions < 0 || req.CorrectCount < 0 {
+				c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "Jumlah soal dan benar tidak boleh negatif"})
+				return
+			}
+			mode := strings.TrimSpace(req.Mode)
+			if mode == "" {
+				mode = "level"
+			}
+			mapel := strings.TrimSpace(req.MataPelajaran)
+			if mapel == "" {
+				mapel = "Umum"
+			}
+			islandStars := req.IslandStars
+			if islandStars < 0 {
+				islandStars = 0
+			} else if islandStars > 3 {
+				islandStars = 3
+			}
+			correctCount := req.CorrectCount
+			if req.TotalQuestions > 0 && correctCount > req.TotalQuestions {
+				correctCount = req.TotalQuestions
+			}
+			entry := models.StudyLog{
+				UserID:         uid,
+				Mode:           mode,
+				WorldID:        strings.TrimSpace(req.WorldID),
+				MataPelajaran:  mapel,
+				Level:          req.Level,
+				TotalQuestions: req.TotalQuestions,
+				CorrectCount:   correctCount,
+				IslandStars:    islandStars,
+				StarsEarned:    req.StarsEarned,
+				DiamondsEarned: req.DiamondsEarned,
+			}
+			if err := db.Create(&entry).Error; err != nil {
+				c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "Gagal mencatat sesi belajar"})
+				return
+			}
+			c.JSON(http.StatusCreated, gin.H{"success": true, "data": entry})
+		})
+
 		// === SUPERADMIN: KELOLA SEMUA AKUN ===
 		v1.GET("/admin/users", authMiddleware, func(c *gin.Context) {
 			if c.GetString("role") != "SUPERADMIN" {
@@ -453,6 +702,22 @@ func main() {
 					"children":    children,
 					"reward_logs": rewardLogs,
 				},
+			})
+		})
+
+		v1.GET("/kingdom/children/:id/report", authMiddleware, func(c *gin.Context) {
+			childID, err := strconv.ParseInt(c.Param("id"), 10, 64)
+			if err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "ID anak tidak valid"})
+				return
+			}
+			child, ok := loadAccessibleChild(c, db, childID)
+			if !ok {
+				return
+			}
+			c.JSON(http.StatusOK, gin.H{
+				"success": true,
+				"data":    buildChildReport(db, child),
 			})
 		})
 

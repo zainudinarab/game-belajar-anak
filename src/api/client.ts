@@ -111,6 +111,57 @@ export interface ApiRewardLog {
   created_at: string
 }
 
+export interface ApiStudyLog {
+  id: number
+  user_id: number
+  mode: string
+  world_id: string
+  mata_pelajaran: string
+  level: number
+  total_questions: number
+  correct_count: number
+  island_stars: number
+  stars_earned: number
+  diamonds_earned: number
+  created_at: string
+}
+
+export interface SubjectReportStat {
+  mata_pelajaran: string
+  sessions: number
+  total_questions: number
+  correct_count: number
+  accuracy: number
+  stars_earned: number
+}
+
+export interface WorldStarStat {
+  world_id: string
+  islands_cleared: number
+  three_stars: number
+  two_stars: number
+  total_stars: number
+}
+
+export interface ChildLearningReport {
+  child: ApiUser
+  summary: {
+    total_sessions: number
+    total_questions: number
+    total_correct: number
+    overall_accuracy: number
+    total_islands_cleared: number
+    three_star_islands: number
+    two_star_islands: number
+    total_island_stars: number
+    last_played_at?: string | null
+  }
+  subject_stats: SubjectReportStat[]
+  weak_subjects: SubjectReportStat[]
+  world_stars: WorldStarStat[]
+  recent_logs: ApiStudyLog[]
+}
+
 export function mapApiQuestion(q: ApiQuestion): Question {
   let options: string[] = []
   let correctIndices: number[] | undefined
@@ -190,6 +241,23 @@ export const gameApi = {
     }),
   getKingdomChildren: () =>
     request<{ children: ApiUser[]; reward_logs: ApiRewardLog[] }>('/kingdom/children'),
+  getChildReport: (childId: number) =>
+    request<ChildLearningReport>(`/kingdom/children/${childId}/report`),
+  recordStudyLog: (payload: {
+    mode: string
+    world_id: string
+    mata_pelajaran: string
+    level: number
+    total_questions: number
+    correct_count: number
+    island_stars: number
+    stars_earned: number
+    diamonds_earned: number
+  }) =>
+    request<ApiStudyLog>('/player/study-logs', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   createChild: (payload: {
     username: string
     nama_lengkap: string
