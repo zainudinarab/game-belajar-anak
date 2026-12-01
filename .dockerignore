@@ -1,0 +1,13 @@
+.git
+.github
+node_modules
+dist
+dist-ssr
+backend/.env
+backend/cmd/api/frontend_dist
+*.exe
+*.log
+.vscode
+.idea
+.DS_Store
+

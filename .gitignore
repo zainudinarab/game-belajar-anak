@@ -13,6 +13,7 @@ dist-ssr
 *.local
 .env
 *.exe
+backend/cmd/api/frontend_dist
 
 # Editor directories and files
 .vscode/*

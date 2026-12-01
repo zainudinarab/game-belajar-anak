@@ -1110,7 +1110,12 @@ func main() {
 		})
 	}
 
+	v1.GET("/health", func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"success": true, "status": "ok"})
+	})
+
 	port := getEnv("APP_PORT", "8085")
+	setupStaticUI(r)
 	log.Printf("Game Belajar Anak API berjalan di http://localhost:%s", port)
 	if err := r.Run(":" + port); err != nil {
 		log.Fatal(err)
