@@ -40,6 +40,15 @@ import {
 import { BalloonGame, MatchGame, OrderGame } from './components/MiniGames'
 import { TreasureMap } from './components/TreasureMap'
 import { Duel2PGame, MemoryFlipGame, TimeAttackGame } from './components/ArcadeModes'
+import { BossBattleGame, MeteorCatchGame, WordScrambleGame } from './components/ActionGames'
+import {
+  SpinWheelModal,
+  loadDailyQuestState,
+  saveDailyQuestState,
+  type DailyQuestState,
+  type QuestDefinition,
+  type SpinReward,
+} from './components/QuestSpinBadges'
 import { KingdomThrone } from './components/KingdomThrone'
 import { SuperAdminPanel } from './components/SuperAdminPanel'
 import { ChildHomeHub, getQuestionSubject } from './components/ChildHomeHub'
@@ -143,7 +152,21 @@ function shuffleQuestionOptions(q: Question): Question {
   }
 }
 
-type ScreenMode = 'home' | 'map' | 'play' | 'stickers' | 'rewards' | 'throne' | 'manage' | 'admin' | 'timeattack' | 'memory' | 'duel'
+type ScreenMode =
+  | 'home'
+  | 'map'
+  | 'play'
+  | 'stickers'
+  | 'rewards'
+  | 'throne'
+  | 'manage'
+  | 'admin'
+  | 'timeattack'
+  | 'memory'
+  | 'duel'
+  | 'boss'
+  | 'meteor'
+  | 'scramble'
 
 export function App() {
   const [screen, setScreen] = useState<ScreenMode>('home')
@@ -325,6 +348,25 @@ export function App() {
   const [redeemDiamonds, setRedeemDiamonds] = useState('')
   const [redeemNote, setRedeemNote] = useState('')
 
+  // Misi Harian, Roda Keberuntungan & Power-Up
+  const [dailyState, setDailyState] = useState<DailyQuestState>(() => loadDailyQuestState())
+  const [spinModalOpen, setSpinModalOpen] = useState(false)
+  const [eliminatedIndices, setEliminatedIndices] = useState<number[]>([])
+  const [petHintText, setPetHintText] = useState('')
+  const [shieldActive, setShieldActive] = useState(false)
+
+  useEffect(() => {
+    setDailyState(loadDailyQuestState(authUser?.id))
+  }, [authUser?.id])
+
+  const updateDailyState = (updater: (prev: DailyQuestState) => DailyQuestState) => {
+    setDailyState((prev) => {
+      const next = updater(prev)
+      saveDailyQuestState(next, authUser?.id)
+      return next
+    })
+  }
+
   // Form Tambah Soal (Mode Orang Tua / Guru)
   const [newQ, setNewQ] = useState({
     worldId: 'berhitung' as WorldId,
@@ -399,6 +441,12 @@ export function App() {
   const activeWorldInfo =
     worldCatalog.find((w) => w.id === activeWorld) || worldCatalog[0] || WORLDS[0]
 
+  const resetPowerUps = () => {
+    setEliminatedIndices([])
+    setPetHintText('')
+    setShieldActive(false)
+  }
+
   const launchRound = (pool: Question[]) => {
     const randomized = shuffleArray(pool)
       .slice(0, MAX_QUESTIONS_PER_ROUND)
@@ -413,6 +461,7 @@ export function App() {
     setSessionDiamonds(0)
     setSessionCorrect(0)
     setLevelDone(false)
+    resetPowerUps()
     setScreen('play')
   }
 
@@ -472,6 +521,7 @@ export function App() {
         diamonds: prev.diamonds + earnedDiamonds,
         bestStreak: Math.max(prev.bestStreak, nextStreak),
       }))
+      updateDailyState((prev) => ({ ...prev, correctToday: prev.correctToday + 1 }))
       confetti({
         particleCount: nextStreak >= 3 ? 80 : 45,
         spread: 65,
@@ -479,8 +529,80 @@ export function App() {
       })
     } else {
       playWrong(muted)
-      setStreak(0)
+      if (!shieldActive) {
+        setStreak(0)
+      }
     }
+  }
+
+  const useFiftyFifty = () => {
+    if (!currentQ || selectedIdx !== null || eliminatedIndices.length > 0 || progress.stars < 5) {
+      return
+    }
+    const wrongIndices = currentQ.options
+      .map((_, i) => i)
+      .filter((i) => i !== currentQ.correctIndex)
+    if (wrongIndices.length < 2) return
+    playClick(muted)
+    const toRemove = shuffleArray(wrongIndices).slice(0, Math.min(2, wrongIndices.length - 1))
+    setEliminatedIndices(toRemove)
+    setProgress((prev) => ({ ...prev, stars: Math.max(0, prev.stars - 5) }))
+  }
+
+  const usePetHint = () => {
+    if (!currentQ || selectedIdx !== null || petHintText || progress.stars < 3) return
+    playClick(muted)
+    const hintSource = currentQ.explanation?.trim()
+      ? currentQ.explanation.trim()
+      : `Perhatikan mata pelajaran ${getQuestionSubject(currentQ)} dan kata kunci di pertanyaan ya!`
+    setPetHintText(hintSource)
+    setProgress((prev) => ({ ...prev, stars: Math.max(0, prev.stars - 3) }))
+  }
+
+  const useStreakShield = () => {
+    if (selectedIdx !== null || shieldActive || progress.stars < 8) return
+    playClick(muted)
+    setShieldActive(true)
+    setProgress((prev) => ({ ...prev, stars: Math.max(0, prev.stars - 8) }))
+  }
+
+  const handleClaimQuest = (quest: QuestDefinition) => {
+    if (dailyState.claimedIds.includes(quest.id)) return
+    playLevelUp(muted)
+    confetti({ particleCount: 70, spread: 70, origin: { y: 0.6 } })
+    setProgress((prev) => ({ ...prev, stars: prev.stars + quest.rewardStars }))
+    updateDailyState((prev) => ({
+      ...prev,
+      claimedIds: [...prev.claimedIds, quest.id],
+      spinTickets: prev.spinTickets + 1,
+    }))
+  }
+
+  const handleWinSpinReward = (reward: SpinReward): string => {
+    updateDailyState((prev) => ({ ...prev, spinTickets: Math.max(0, prev.spinTickets - 1) }))
+    if (reward.type === 'stars') {
+      setProgress((prev) => ({ ...prev, stars: prev.stars + reward.amount }))
+      return `🎉 Selamat! Kamu mendapat ${reward.label}!`
+    }
+    if (reward.type === 'diamonds') {
+      setProgress((prev) => ({ ...prev, diamonds: prev.diamonds + reward.amount }))
+      return `💎 Hore! Kamu mendapat ${reward.label}!`
+    }
+    if (reward.type === 'petxp') {
+      setProgress((prev) => ({ ...prev, petXp: prev.petXp + reward.amount }))
+      return `🐾 Pet kamu makin kuat! (${reward.label})`
+    }
+    const locked = STICKERS.filter((s) => !progress.unlockedStickers.includes(s.id))
+    if (locked.length > 0) {
+      const picked = locked[Math.floor(Math.random() * locked.length)]
+      setProgress((prev) => ({
+        ...prev,
+        unlockedStickers: [...prev.unlockedStickers, picked.id],
+      }))
+      return `🎁 Stiker Baru Terbuka: ${picked.emoji} ${picked.name}!`
+    }
+    setProgress((prev) => ({ ...prev, stars: prev.stars + 30 }))
+    return '🎁 Semua stiker sudah lengkap — kamu mendapat +30 Bintang ⭐!'
   }
 
   const handleAnswerChoice = (idx: number) => {
@@ -495,7 +617,10 @@ export function App() {
       setSelectedIdx(null)
       setMultiSelected([])
       setIsCorrect(null)
+      resetPowerUps()
     } else {
+      resetPowerUps()
+      updateDailyState((prev) => ({ ...prev, roundsPlayed: prev.roundsPlayed + 1 }))
       const earnedIslandStars = calcIslandStars(sessionCorrect, levelQuestions.length)
       if (earnedIslandStars > 0) {
         playLevelUp(muted)
@@ -543,14 +668,21 @@ export function App() {
   }
 
   const awardArcadeStars = (
-    arcadeMode: 'timeattack' | 'memory' | 'duel',
+    arcadeMode: 'timeattack' | 'memory' | 'duel' | 'boss' | 'meteor' | 'scramble',
     starsEarned: number,
-    diamondsEarned: number
+    diamondsEarned: number,
+    correctCount = 0,
+    totalCount = 0
   ) => {
     setProgress((prev) => ({
       ...prev,
       stars: prev.stars + starsEarned,
       diamonds: prev.diamonds + diamondsEarned,
+    }))
+    updateDailyState((prev) => ({
+      ...prev,
+      arcadePlayed: prev.arcadePlayed + 1,
+      correctToday: prev.correctToday + correctCount,
     }))
     if (authUser && getToken()) {
       gameApi
@@ -559,8 +691,8 @@ export function App() {
           world_id: arcadeMode,
           mata_pelajaran: selectedMapel !== 'ALL' ? selectedMapel : 'Mode Arkade',
           level: 1,
-          total_questions: 0,
-          correct_count: 0,
+          total_questions: totalCount,
+          correct_count: correctCount,
           island_stars: 0,
           stars_earned: starsEarned,
           diamonds_earned: diamondsEarned,
@@ -1133,6 +1265,7 @@ export function App() {
                 authUser={authUser}
                 muted={muted}
                 stars={progress.stars}
+                diamonds={progress.diamonds}
                 bestStreak={progress.bestStreak}
                 completedLevels={progress.completedLevels}
                 levelStars={progress.levelStars}
@@ -1146,6 +1279,10 @@ export function App() {
                 worlds={worldCatalog}
                 masterMapel={masterMapel}
                 selectedMapel={selectedMapel}
+                dailyState={dailyState}
+                unlockedStickersCount={progress.unlockedStickers.length}
+                onClaimQuest={handleClaimQuest}
+                onOpenSpin={() => setSpinModalOpen(true)}
                 onSelectMapel={setSelectedMapel}
                 onSelectPet={(petId) => setProgress((prev) => ({ ...prev, petId }))}
                 onFeedPet={handleFeedPet}
@@ -1178,22 +1315,30 @@ export function App() {
               />
             )}
 
-            {/* === SCREEN 1C: MODE ARKADE === */}
+            {/* === SCREEN 1C: MODE ARKADE & GAME AKSI === */}
             {screen === 'timeattack' && (
               <TimeAttackGame
                 muted={muted}
+                questions={mapelFilteredQuestions}
                 onBack={() => {
                   playClick(muted)
                   setScreen('home')
                 }}
-                onEarnStars={(s) =>
-                  awardArcadeStars('timeattack', s, Math.max(1, Math.floor(s / 10)))
+                onEarnStars={(s, correct, total) =>
+                  awardArcadeStars(
+                    'timeattack',
+                    s,
+                    Math.max(1, Math.floor(s / 10)),
+                    correct || 0,
+                    total || 0
+                  )
                 }
               />
             )}
             {screen === 'memory' && (
               <MemoryFlipGame
                 muted={muted}
+                questions={mapelFilteredQuestions}
                 onBack={() => {
                   playClick(muted)
                   setScreen('home')
@@ -1204,11 +1349,52 @@ export function App() {
             {screen === 'duel' && (
               <Duel2PGame
                 muted={muted}
+                questions={mapelFilteredQuestions}
                 onBack={() => {
                   playClick(muted)
                   setScreen('home')
                 }}
                 onEarnStars={(s) => awardArcadeStars('duel', s, 2)}
+              />
+            )}
+            {screen === 'boss' && (
+              <BossBattleGame
+                muted={muted}
+                petEmoji={activePetStage.emoji}
+                questions={mapelFilteredQuestions}
+                onBack={() => {
+                  playClick(muted)
+                  setScreen('home')
+                }}
+                onComplete={(starsEarned, diamondsEarned, correct, total) =>
+                  awardArcadeStars('boss', starsEarned, diamondsEarned, correct, total)
+                }
+              />
+            )}
+            {screen === 'meteor' && (
+              <MeteorCatchGame
+                muted={muted}
+                questions={mapelFilteredQuestions}
+                onBack={() => {
+                  playClick(muted)
+                  setScreen('home')
+                }}
+                onComplete={(starsEarned, diamondsEarned, correct, total) =>
+                  awardArcadeStars('meteor', starsEarned, diamondsEarned, correct, total)
+                }
+              />
+            )}
+            {screen === 'scramble' && (
+              <WordScrambleGame
+                muted={muted}
+                questions={mapelFilteredQuestions}
+                onBack={() => {
+                  playClick(muted)
+                  setScreen('home')
+                }}
+                onComplete={(starsEarned, diamondsEarned, correct, total) =>
+                  awardArcadeStars('scramble', starsEarned, diamondsEarned, correct, total)
+                }
               />
             )}
 
@@ -1359,6 +1545,54 @@ export function App() {
                         <Volume2 size={15} />
                         <span>Bacakan Soal</span>
                       </button>
+
+                      {/* Bar Power-Up Bantuan */}
+                      {selectedIdx === null && (
+                        <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                          {(qType === 'choice' || qType === 'balloon') &&
+                            currentQ.options.length >= 3 && (
+                              <button
+                                type="button"
+                                disabled={
+                                  eliminatedIndices.length > 0 || progress.stars < 5
+                                }
+                                onClick={useFiftyFifty}
+                                className="px-3 py-1.5 rounded-full bg-purple-100 hover:bg-purple-200 disabled:opacity-40 text-purple-900 font-black text-[11px] cursor-pointer transition"
+                              >
+                                🪄 50:50 (-5 ⭐)
+                              </button>
+                            )}
+                          <button
+                            type="button"
+                            disabled={Boolean(petHintText) || progress.stars < 3}
+                            onClick={usePetHint}
+                            className="px-3 py-1.5 rounded-full bg-sky-100 hover:bg-sky-200 disabled:opacity-40 text-sky-900 font-black text-[11px] cursor-pointer transition"
+                          >
+                            {activePetStage.emoji} Tanya Pet (-3 ⭐)
+                          </button>
+                          <button
+                            type="button"
+                            disabled={shieldActive || progress.stars < 8}
+                            onClick={useStreakShield}
+                            className={`px-3 py-1.5 rounded-full font-black text-[11px] transition cursor-pointer ${
+                              shieldActive
+                                ? 'bg-emerald-500 text-white'
+                                : 'bg-emerald-100 hover:bg-emerald-200 disabled:opacity-40 text-emerald-900'
+                            }`}
+                          >
+                            {shieldActive ? '🛡️ Perisai Aktif!' : '🛡️ Perisai Kombo (-8 ⭐)'}
+                          </button>
+                        </div>
+                      )}
+
+                      {petHintText && selectedIdx === null && (
+                        <div className="mx-auto max-w-md p-3 rounded-2xl bg-sky-50 border-2 border-sky-200 text-sky-900 text-xs font-bold flex items-start gap-2 text-left animate-pop">
+                          <span className="text-xl shrink-0">{activePetStage.emoji}</span>
+                          <span>
+                            <strong>Petunjuk {activePetStage.name}:</strong> {petHintText}
+                          </span>
+                        </div>
+                      )}
                     </div>
 
                     {/* Renderer Sesuai Jenis Mini-Game */}
@@ -1368,6 +1602,7 @@ export function App() {
                         correctIndex={currentQ.correctIndex}
                         answered={selectedIdx !== null}
                         selectedIdx={selectedIdx}
+                        eliminatedIndices={eliminatedIndices}
                         onPick={handleAnswerChoice}
                       />
                     ) : qType === 'order' && currentQ.orderItems ? (
@@ -1492,10 +1727,13 @@ export function App() {
                         {currentQ.options.map((opt, idx) => {
                           const isPicked = selectedIdx === idx
                           const isRightOpt = idx === currentQ.correctIndex
+                          const isEliminated = eliminatedIndices.includes(idx)
                           let btnClass =
                             'bg-slate-50 hover:bg-sky-50 border-slate-200 hover:border-sky-400 text-slate-800'
 
-                          if (selectedIdx !== null) {
+                          if (isEliminated && selectedIdx === null) {
+                            btnClass = 'bg-slate-100 border-slate-200 text-slate-300 opacity-35'
+                          } else if (selectedIdx !== null) {
                             if (isRightOpt) {
                               btnClass = 'bg-emerald-100 border-emerald-500 text-emerald-900 scale-[1.02]'
                             } else if (isPicked && !isRightOpt) {
@@ -1510,9 +1748,9 @@ export function App() {
                             <button
                               key={idx}
                               type="button"
-                              disabled={selectedIdx !== null}
+                              disabled={selectedIdx !== null || isEliminated}
                               onClick={() => handleAnswerChoice(idx)}
-                              className={`p-4 rounded-2xl border-2 font-extrabold text-base text-left transition flex items-center gap-3 cursor-pointer active:scale-95 ${btnClass}`}
+                              className={`p-4 rounded-2xl border-2 font-extrabold text-base text-left transition flex items-center gap-3 cursor-pointer active:scale-95 disabled:cursor-not-allowed ${btnClass}`}
                             >
                               <span className="w-9 h-9 rounded-xl bg-white border border-slate-200 flex items-center justify-center font-black text-sm shrink-0 shadow-2xs">
                                 {labels[idx]}
@@ -2333,6 +2571,15 @@ export function App() {
           </>
         )}
       </main>
+
+      {/* Modal Roda Keberuntungan */}
+      <SpinWheelModal
+        open={spinModalOpen}
+        tickets={dailyState.spinTickets}
+        muted={muted}
+        onClose={() => setSpinModalOpen(false)}
+        onWinReward={handleWinSpinReward}
+      />
 
       {/* MODAL LOGIN / DAFTAR AKUN */}
       {authModalOpen && (

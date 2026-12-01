@@ -22,9 +22,12 @@ interface ParentMonitorPanelProps {
 const MODE_LABELS: Record<string, string> = {
   level: 'Peta Pulau',
   quick: 'Main Cepat',
-  timeattack: 'Kilat 60 Detik',
+  timeattack: 'Kilat 30 Detik',
   memory: 'Memory Flip',
   duel: 'Duel 2 Pemain',
+  boss: 'Pertarungan Boss',
+  meteor: 'Hujan Meteor',
+  scramble: 'Susun Kata',
 }
 
 function formatTanggal(iso?: string | null): string {
@@ -466,3 +469,4 @@ export const ParentMonitorPanel: React.FC<ParentMonitorPanelProps> = ({
     </div>
   )
 }
+

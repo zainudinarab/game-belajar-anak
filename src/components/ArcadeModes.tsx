@@ -1,18 +1,21 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import confetti from 'canvas-confetti'
 import { ArrowLeft, RotateCcw, Timer, Trophy, Users } from 'lucide-react'
+import type { Question } from '../data/questions'
 import { playClick, playCorrect, playLevelUp, playWrong } from '../utils/sound'
 
 // ==========================================
-// 1. MODE TIME ATTACK 30 DETIK (TANGKAP BINTANG)
+// 1. HELPER SOAL CEPAT (PAKAI BANK SOAL + FALLBACK HITUNG)
 // ==========================================
-interface QuickQ {
+export interface QuickQ {
   prompt: string
+  emoji?: string
+  subject?: string
   options: string[]
   correctIndex: number
 }
 
-function generateQuickMath(): QuickQ {
+export function generateQuickMath(): QuickQ {
   const isAdd = Math.random() > 0.35
   const a = Math.floor(Math.random() * 9) + 1
   const b = Math.floor(Math.random() * 9) + 1
@@ -25,6 +28,8 @@ function generateQuickMath(): QuickQ {
     const arr = Array.from(opts).sort(() => Math.random() - 0.5)
     return {
       prompt: `${a} + ${b} = ?`,
+      emoji: '🧮',
+      subject: 'Berhitung Kilat',
       options: arr.map(String),
       correctIndex: arr.indexOf(ans),
     }
@@ -39,20 +44,49 @@ function generateQuickMath(): QuickQ {
     const arr = Array.from(opts).sort(() => Math.random() - 0.5)
     return {
       prompt: `${big} - ${small} = ?`,
+      emoji: '🧮',
+      subject: 'Berhitung Kilat',
       options: arr.map(String),
       correctIndex: arr.indexOf(ans),
     }
   }
 }
 
+export function pickArcadeQuestion(pool: Question[] = []): QuickQ {
+  const usable = pool.filter(
+    (q) =>
+      (q.type === 'choice' || q.type === 'balloon' || q.type === 'truefalse' || !q.type) &&
+      Array.isArray(q.options) &&
+      q.options.length >= 2 &&
+      q.correctIndex >= 0 &&
+      q.correctIndex < q.options.length
+  )
+  if (usable.length === 0) return generateQuickMath()
+  const chosen = usable[Math.floor(Math.random() * usable.length)]
+  const indexed = chosen.options.map((text, i) => ({
+    text,
+    isRight: i === chosen.correctIndex,
+  }))
+  indexed.sort(() => Math.random() - 0.5)
+  return {
+    prompt: chosen.prompt,
+    emoji: chosen.emoji,
+    subject: chosen.mataPelajaran || 'Bank Soal',
+    options: indexed.map((o) => o.text),
+    correctIndex: Math.max(0, indexed.findIndex((o) => o.isRight)),
+  }
+}
+
 export const TimeAttackGame: React.FC<{
   muted: boolean
+  questions?: Question[]
   onBack: () => void
-  onEarnStars: (stars: number) => void
-}> = ({ muted, onBack, onEarnStars }) => {
+  onEarnStars: (stars: number, correct?: number, total?: number) => void
+}> = ({ muted, questions = [], onBack, onEarnStars }) => {
   const [timeLeft, setTimeLeft] = useState(30)
   const [score, setScore] = useState(0)
-  const [q, setQ] = useState<QuickQ>(() => generateQuickMath())
+  const [attempts, setAttempts] = useState(0)
+  const [q, setQ] = useState<QuickQ>(() => pickArcadeQuestion(questions))
   const [finished, setFinished] = useState(false)
 
   useEffect(() => {
@@ -60,9 +94,9 @@ export const TimeAttackGame: React.FC<{
     if (timeLeft <= 0) {
       setFinished(true)
       playLevelUp(muted)
-      if (score > 0) {
-        onEarnStars(score * 5)
-        confetti({ particleCount: 90, spread: 80, origin: { y: 0.6 } })
+      if (score > 0 || attempts > 0) {
+        onEarnStars(score * 5, score, Math.max(attempts, score))
+        if (score > 0) confetti({ particleCount: 90, spread: 80, origin: { y: 0.6 } })
       }
       return
     }
@@ -72,21 +106,23 @@ export const TimeAttackGame: React.FC<{
 
   const handlePick = (idx: number) => {
     if (finished) return
+    setAttempts((a) => a + 1)
     if (idx === q.correctIndex) {
       playCorrect(muted)
       setScore((s) => s + 1)
     } else {
       playWrong(muted)
     }
-    setQ(generateQuickMath())
+    setQ(pickArcadeQuestion(questions))
   }
 
   const handleRestart = () => {
     playClick(muted)
     setTimeLeft(30)
     setScore(0)
+    setAttempts(0)
     setFinished(false)
-    setQ(generateQuickMath())
+    setQ(pickArcadeQuestion(questions))
   }
 
   return (
@@ -130,17 +166,27 @@ export const TimeAttackGame: React.FC<{
         </div>
       ) : (
         <div className="bg-white rounded-3xl border-2 border-rose-200 p-6 sm:p-8 text-center space-y-6 shadow-md">
-          <div className="text-xs font-extrabold uppercase tracking-wider text-rose-500">
-            Jawab Secepat Kilat!
+          <div className="text-xs font-extrabold uppercase tracking-wider text-rose-500 flex items-center justify-center gap-2">
+            <span>Jawab Secepat Kilat!</span>
+            {q.subject && (
+              <span className="px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-700 normal-case">
+                {q.subject}
+              </span>
+            )}
           </div>
-          <div className="text-5xl font-black text-slate-800 py-4">{q.prompt}</div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="space-y-2 py-2">
+            {q.emoji && <div className="text-4xl">{q.emoji}</div>}
+            <div className="text-xl sm:text-3xl font-black text-slate-800 leading-snug">
+              {q.prompt}
+            </div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {q.options.map((opt, idx) => (
               <button
                 key={idx}
                 type="button"
                 onClick={() => handlePick(idx)}
-                className="py-5 rounded-2xl bg-sky-50 hover:bg-sky-100 border-2 border-sky-200 hover:border-sky-400 text-2xl font-black text-slate-800 transition active:scale-95 cursor-pointer"
+                className="py-4 px-4 rounded-2xl bg-sky-50 hover:bg-sky-100 border-2 border-sky-200 hover:border-sky-400 text-lg sm:text-xl font-black text-slate-800 transition active:scale-95 cursor-pointer"
               >
                 {opt}
               </button>
@@ -172,19 +218,43 @@ const MEMORY_PAIRS = [
 
 export const MemoryFlipGame: React.FC<{
   muted: boolean
+  questions?: Question[]
   onBack: () => void
   onEarnStars: (stars: number) => void
-}> = ({ muted, onBack, onEarnStars }) => {
+}> = ({ muted, questions = [], onBack, onEarnStars }) => {
   const [seed, setSeed] = useState(0)
+  const activePairs = useMemo(() => {
+    const custom: { pairId: string; a: string; b: string }[] = []
+    questions.forEach((q) => {
+      if (q.matchPairs && q.matchPairs.length > 0) {
+        q.matchPairs.forEach((mp, idx) => {
+          if (mp.left && mp.right && mp.left !== mp.right) {
+            custom.push({
+              pairId: `q-${q.id}-${idx}`,
+              a: mp.left,
+              b: mp.right,
+            })
+          }
+        })
+      }
+    })
+    const merged = [...custom.sort(() => Math.random() - 0.5).slice(0, 6)]
+    for (const def of MEMORY_PAIRS) {
+      if (merged.length >= 6) break
+      merged.push(def)
+    }
+    return merged
+  }, [questions, seed])
+
   const cards: MemoryCard[] = useMemo(() => {
     const raw: MemoryCard[] = []
     let uid = 0
-    MEMORY_PAIRS.forEach((p) => {
+    activePairs.forEach((p) => {
       raw.push({ uid: uid++, pairId: p.pairId, label: p.a })
       raw.push({ uid: uid++, pairId: p.pairId, label: p.b })
     })
     return raw.sort(() => Math.random() - 0.5)
-  }, [seed])
+  }, [activePairs])
 
   const [flipped, setFlipped] = useState<number[]>([])
   const [matchedPairs, setMatchedPairs] = useState<string[]>([])
@@ -208,7 +278,7 @@ export const MemoryFlipGame: React.FC<{
         setMatchedPairs(nextMatched)
         setFlipped([])
         setLocked(false)
-        if (nextMatched.length === MEMORY_PAIRS.length) {
+        if (nextMatched.length === activePairs.length) {
           playLevelUp(muted)
           onEarnStars(25)
           confetti({ particleCount: 110, spread: 85, origin: { y: 0.6 } })
@@ -231,7 +301,7 @@ export const MemoryFlipGame: React.FC<{
     setSeed((s) => s + 1)
   }
 
-  const allDone = matchedPairs.length === MEMORY_PAIRS.length
+  const allDone = matchedPairs.length === activePairs.length
 
   return (
     <div className="max-w-2xl mx-auto space-y-5 animate-pop">
@@ -245,7 +315,7 @@ export const MemoryFlipGame: React.FC<{
           <span>Kembali</span>
         </button>
         <div className="px-4 py-1.5 rounded-2xl bg-purple-100 text-purple-800 font-black text-xs">
-          🃏 Kartu Memori • {matchedPairs.length}/{MEMORY_PAIRS.length} Cocok
+          🃏 Kartu Memori • {matchedPairs.length}/{activePairs.length} Cocok
         </div>
         <div className="px-3 py-1.5 rounded-2xl bg-white border border-slate-200 text-xs font-bold text-slate-600">
           Langkah: {moves}
@@ -296,12 +366,13 @@ export const MemoryFlipGame: React.FC<{
 // ==========================================
 export const Duel2PGame: React.FC<{
   muted: boolean
+  questions?: Question[]
   onBack: () => void
   onEarnStars: (stars: number) => void
-}> = ({ muted, onBack, onEarnStars }) => {
+}> = ({ muted, questions = [], onBack, onEarnStars }) => {
   const [p1Score, setP1Score] = useState(0)
   const [p2Score, setP2Score] = useState(0)
-  const [q, setQ] = useState<QuickQ>(() => generateQuickMath())
+  const [q, setQ] = useState<QuickQ>(() => pickArcadeQuestion(questions))
   const [winner, setWinner] = useState<1 | 2 | null>(null)
   const TARGET = 5
 
@@ -330,7 +401,7 @@ export const Duel2PGame: React.FC<{
           return
         }
       }
-      setQ(generateQuickMath())
+      setQ(pickArcadeQuestion(questions))
     } else {
       playWrong(muted)
     }
@@ -341,7 +412,7 @@ export const Duel2PGame: React.FC<{
     setP1Score(0)
     setP2Score(0)
     setWinner(null)
-    setQ(generateQuickMath())
+    setQ(pickArcadeQuestion(questions))
   }
 
   return (
@@ -382,8 +453,18 @@ export const Duel2PGame: React.FC<{
         <div className="space-y-4">
           {/* Soal Tengah */}
           <div className="bg-white rounded-3xl border-2 border-slate-200 p-5 text-center shadow-sm">
-            <div className="text-xs font-bold text-slate-400 uppercase">Siapa Cepat Dia Dapat!</div>
-            <div className="text-4xl font-black text-slate-800 mt-1">{q.prompt}</div>
+            <div className="text-xs font-bold text-slate-400 uppercase flex items-center justify-center gap-2">
+              <span>Siapa Cepat Dia Dapat!</span>
+              {q.subject && (
+                <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 normal-case">
+                  {q.subject}
+                </span>
+              )}
+            </div>
+            <div className="text-xl sm:text-3xl font-black text-slate-800 mt-1.5 leading-snug">
+              {q.emoji && <span className="mr-2">{q.emoji}</span>}
+              {q.prompt}
+            </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

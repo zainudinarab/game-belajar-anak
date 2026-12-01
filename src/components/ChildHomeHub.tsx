@@ -20,6 +20,11 @@ import {
 } from '../data/questions'
 import type { ApiUser, MasterMapel } from '../api/client'
 import { playClick } from '../utils/sound'
+import {
+  DailyQuestAndBadgesBar,
+  type DailyQuestState,
+  type QuestDefinition,
+} from './QuestSpinBadges'
 
 export type GameCategoryTab = 'all' | 'minigame' | 'map' | 'arcade'
 
@@ -183,6 +188,7 @@ interface ChildHomeHubProps {
   authUser: ApiUser | null
   muted: boolean
   stars: number
+  diamonds: number
   bestStreak: number
   completedLevels: string[]
   levelStars?: Record<string, number>
@@ -196,18 +202,25 @@ interface ChildHomeHubProps {
   worlds: WorldInfo[]
   masterMapel: MasterMapel[]
   selectedMapel: string
+  dailyState: DailyQuestState
+  unlockedStickersCount: number
+  onClaimQuest: (quest: QuestDefinition) => void
+  onOpenSpin: () => void
   onSelectMapel: (mapel: string) => void
   onSelectPet: (petId: string) => void
   onFeedPet: () => void
   onOpenMap: (worldId: WorldId) => void
   onStartQuickPlay: (gameType: QuestionType | 'ALL', title: string, emoji: string) => void
-  onOpenArcade: (mode: 'timeattack' | 'memory' | 'duel') => void
+  onOpenArcade: (
+    mode: 'timeattack' | 'memory' | 'duel' | 'boss' | 'meteor' | 'scramble'
+  ) => void
 }
 
 export const ChildHomeHub: React.FC<ChildHomeHubProps> = ({
   authUser,
   muted,
   stars,
+  diamonds,
   bestStreak,
   completedLevels,
   levelStars = {},
@@ -221,6 +234,10 @@ export const ChildHomeHub: React.FC<ChildHomeHubProps> = ({
   worlds,
   masterMapel,
   selectedMapel,
+  dailyState,
+  unlockedStickersCount,
+  onClaimQuest,
+  onOpenSpin,
   onSelectMapel,
   onSelectPet,
   onFeedPet,
@@ -445,6 +462,20 @@ export const ChildHomeHub: React.FC<ChildHomeHubProps> = ({
           </button>
         </div>
       </div>
+
+      {/* 1B. MISI HARIAN, RODA KEBERUNTUNGAN & LENCANA PRESTASI */}
+      <DailyQuestAndBadgesBar
+        dailyState={dailyState}
+        stars={stars}
+        diamonds={diamonds}
+        bestStreak={bestStreak}
+        petXp={petXp}
+        levelStars={levelStars}
+        unlockedStickersCount={unlockedStickersCount}
+        muted={muted}
+        onClaimQuest={onClaimQuest}
+        onOpenSpin={onOpenSpin}
+      />
 
       {/* 2. LANGKAH 1: PILIH PELAJARAN */}
       <section className="bg-white/90 backdrop-blur-xs rounded-3xl border-2 border-sky-200 p-4 sm:p-5 shadow-sm space-y-3.5">
@@ -733,14 +764,68 @@ export const ChildHomeHub: React.FC<ChildHomeHubProps> = ({
           </div>
         )}
 
-        {/* KATEGORI C: MODE GAME ARKADE SERU */}
+        {/* KATEGORI C: MODE GAME ARKADE & AKSI SERU */}
         {(gameTab === 'all' || gameTab === 'arcade') && (
           <div className="space-y-3">
             <div className="text-xs font-extrabold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
               <Zap size={14} className="text-rose-500 fill-rose-500" />
-              <span>Mode Game Arkade (Main Cepat &amp; Seru)</span>
+              <span>Mode Game Arkade &amp; Aksi Seru (Pakai Soal Pelajaranmu!)</span>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              <button
+                type="button"
+                onClick={() => {
+                  playClick(muted)
+                  onOpenArcade('boss')
+                }}
+                className="group p-5 rounded-3xl bg-gradient-to-br from-red-600 via-rose-600 to-orange-500 text-white text-left shadow-md border-b-4 border-red-900 hover:-translate-y-0.5 active:translate-y-0.5 transition cursor-pointer flex items-center gap-3.5"
+              >
+                <span className="text-4xl group-hover:scale-110 transition">🐉</span>
+                <div className="flex-1 min-w-0">
+                  <div className="font-black text-base">Pertarungan Boss</div>
+                  <div className="text-[11px] text-rose-100">Kalahkan Naga &amp; Robot dengan kombo!</div>
+                  <span className="inline-block mt-1.5 px-2 py-0.5 rounded-full bg-white/20 text-[10px] font-black">
+                    BARU • +45 ⭐ &amp; +5 💎
+                  </span>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  playClick(muted)
+                  onOpenArcade('meteor')
+                }}
+                className="group p-5 rounded-3xl bg-gradient-to-br from-slate-800 via-indigo-700 to-blue-600 text-white text-left shadow-md border-b-4 border-indigo-950 hover:-translate-y-0.5 active:translate-y-0.5 transition cursor-pointer flex items-center gap-3.5"
+              >
+                <span className="text-4xl group-hover:scale-110 transition">☄️</span>
+                <div className="flex-1 min-w-0">
+                  <div className="font-black text-base">Hujan Meteor</div>
+                  <div className="text-[11px] text-indigo-100">Tangkap meteor jawaban sebelum jatuh!</div>
+                  <span className="inline-block mt-1.5 px-2 py-0.5 rounded-full bg-white/20 text-[10px] font-black">
+                    BARU • +48 ⭐ &amp; +4 💎
+                  </span>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  playClick(muted)
+                  onOpenArcade('scramble')
+                }}
+                className="group p-5 rounded-3xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white text-left shadow-md border-b-4 border-teal-800 hover:-translate-y-0.5 active:translate-y-0.5 transition cursor-pointer flex items-center gap-3.5"
+              >
+                <span className="text-4xl group-hover:scale-110 transition">🔤</span>
+                <div className="flex-1 min-w-0">
+                  <div className="font-black text-base">Susun Kata &amp; Eja</div>
+                  <div className="text-[11px] text-emerald-100">Rangkai huruf acak jadi kata benar!</div>
+                  <span className="inline-block mt-1.5 px-2 py-0.5 rounded-full bg-white/20 text-[10px] font-black">
+                    BARU • +35 ⭐ &amp; +3 💎
+                  </span>
+                </div>
+              </button>
+
               <button
                 type="button"
                 onClick={() => {

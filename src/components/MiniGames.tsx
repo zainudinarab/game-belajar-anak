@@ -9,8 +9,9 @@ export const BalloonGame: React.FC<{
   correctIndex: number
   answered: boolean
   selectedIdx: number | null
+  eliminatedIndices?: number[]
   onPick: (idx: number) => void
-}> = ({ options, correctIndex, answered, selectedIdx, onPick }) => {
+}> = ({ options, correctIndex, answered, selectedIdx, eliminatedIndices = [], onPick }) => {
   const colors = [
     'from-rose-400 to-pink-600 border-rose-300',
     'from-sky-400 to-blue-600 border-sky-300',
@@ -23,10 +24,13 @@ export const BalloonGame: React.FC<{
       {options.map((opt, idx) => {
         const isPicked = selectedIdx === idx
         const isRight = idx === correctIndex
+        const isEliminated = eliminatedIndices.includes(idx)
         const delayStyle = { animationDelay: `${idx * 0.25}s` }
 
         let extraClass = `bg-gradient-to-b ${colors[idx % colors.length]} text-white animate-float`
-        if (answered) {
+        if (isEliminated && !answered) {
+          extraClass = 'bg-slate-100 border-slate-200 text-slate-300 opacity-35 scale-90'
+        } else if (answered) {
           if (isRight) {
             extraClass = 'bg-gradient-to-b from-emerald-400 to-emerald-600 border-emerald-300 text-white scale-105 ring-4 ring-emerald-200'
           } else if (isPicked) {
@@ -40,10 +44,10 @@ export const BalloonGame: React.FC<{
           <div key={idx} className="flex flex-col items-center">
             <button
               type="button"
-              disabled={answered}
+              disabled={answered || isEliminated}
               onClick={() => onPick(idx)}
               style={delayStyle}
-              className={`w-full min-h-[110px] rounded-full border-4 shadow-md flex items-center justify-center p-3 text-center font-black text-base sm:text-lg transition cursor-pointer active:scale-90 ${extraClass}`}
+              className={`w-full min-h-[110px] rounded-full border-4 shadow-md flex items-center justify-center p-3 text-center font-black text-base sm:text-lg transition cursor-pointer active:scale-90 disabled:cursor-not-allowed ${extraClass}`}
             >
               <span>{opt}</span>
             </button>
