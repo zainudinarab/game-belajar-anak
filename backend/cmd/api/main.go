@@ -296,6 +296,7 @@ func main() {
 				PetID            string `json:"pet_id"`
 				PetXP            int    `json:"pet_xp"`
 				CompletedLevels  string `json:"completed_levels"`
+				LevelStars       string `json:"level_stars"`
 				ClaimedChests    string `json:"claimed_chests"`
 				UnlockedStickers string `json:"unlocked_stickers"`
 			}
@@ -314,6 +315,9 @@ func main() {
 				"completed_levels":  req.CompletedLevels,
 				"claimed_chests":    req.ClaimedChests,
 				"unlocked_stickers": req.UnlockedStickers,
+			}
+			if strings.TrimSpace(req.LevelStars) != "" {
+				updates["level_stars"] = req.LevelStars
 			}
 			if err := db.Model(&models.User{}).Where("id = ?", uid).Updates(updates).Error; err != nil {
 				c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "Gagal menyimpan progres"})

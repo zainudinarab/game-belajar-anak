@@ -81,6 +81,7 @@ interface PlayerProgress {
   rewardHistory: RewardLog[]
   bestStreak: number
   completedLevels: string[] // format: `${worldId}-${level}`
+  levelStars: Record<string, number> // format: { [`${worldId}-${level}`]: 1..3 }
   claimedChests: string[] // format: worldId
   unlockedStickers: string[]
   activeAvatar: string
@@ -95,11 +96,18 @@ const DEFAULT_PROGRESS: PlayerProgress = {
   rewardHistory: [],
   bestStreak: 0,
   completedLevels: [],
+  levelStars: {},
   claimedChests: [],
   unlockedStickers: [],
   activeAvatar: '🦊',
   petId: 'cat',
   petXp: 0,
+}
+
+function calcIslandStars(correct: number, total: number): number {
+  if (total <= 0 || correct <= 0) return 0
+  if (correct >= total) return 3
+  return 2
 }
 
 const MAX_QUESTIONS_PER_ROUND = 10
@@ -108,7 +116,7 @@ function shuffleArray<T>(items: T[]): T[] {
   const arr = [...items]
   for (let i = arr.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1))
-    ;[arr[i], arr[j]] = [arr[j], arr[i]]
+      ;[arr[i], arr[j]] = [arr[j], arr[i]]
   }
   return arr
 }
@@ -124,8 +132,8 @@ function shuffleQuestionOptions(q: Question): Question {
   const nextCorrectIndex = shuffled.findIndex((item) => item.origIdx === q.correctIndex)
   const nextCorrectIndices = q.correctIndices
     ? q.correctIndices
-        .map((orig) => shuffled.findIndex((item) => item.origIdx === orig))
-        .filter((idx) => idx >= 0)
+      .map((orig) => shuffled.findIndex((item) => item.origIdx === orig))
+      .filter((idx) => idx >= 0)
     : undefined
   return {
     ...q,
@@ -186,6 +194,7 @@ export function App() {
             pet_id: progress.petId,
             pet_xp: progress.petXp,
             completed_levels: JSON.stringify(progress.completedLevels),
+            level_stars: JSON.stringify(progress.levelStars),
             claimed_chests: JSON.stringify(progress.claimedChests),
             unlocked_stickers: JSON.stringify(progress.unlockedStickers),
           })
@@ -218,6 +227,14 @@ export function App() {
         return []
       }
     }
+    const parseObj = (s?: string): Record<string, number> => {
+      try {
+        const v = JSON.parse(s || '{}')
+        return v && typeof v === 'object' && !Array.isArray(v) ? v : {}
+      } catch {
+        return {}
+      }
+    }
     setProgress((prev) => ({
       ...prev,
       stars: u.stars,
@@ -228,6 +245,7 @@ export function App() {
       petId: u.pet_id || 'cat',
       petXp: u.pet_xp,
       completedLevels: parseArr(u.completed_levels),
+      levelStars: parseObj(u.level_stars),
       claimedChests: parseArr(u.claimed_chests),
       unlockedStickers: parseArr(u.unlocked_stickers),
       rewardHistory: rewards ?? prev.rewardHistory,
@@ -478,18 +496,27 @@ export function App() {
       setMultiSelected([])
       setIsCorrect(null)
     } else {
-      playLevelUp(muted)
-      if (playContext.mode === 'level') {
+      const earnedIslandStars = calcIslandStars(sessionCorrect, levelQuestions.length)
+      if (earnedIslandStars > 0) {
+        playLevelUp(muted)
+        confetti({ particleCount: 120, spread: 90, origin: { y: 0.6 } })
+      } else {
+        playWrong(muted)
+      }
+      if (playContext.mode === 'level' && earnedIslandStars > 0) {
         const key = `${activeWorld}-${activeLevel}`
         setProgress((prev) => ({
           ...prev,
           completedLevels: prev.completedLevels.includes(key)
             ? prev.completedLevels
             : [...prev.completedLevels, key],
+          levelStars: {
+            ...prev.levelStars,
+            [key]: Math.max(prev.levelStars[key] || 0, earnedIslandStars),
+          },
         }))
       }
       setLevelDone(true)
-      confetti({ particleCount: 120, spread: 90, origin: { y: 0.6 } })
     }
   }
 
@@ -837,8 +864,8 @@ export function App() {
                     setScreen(screen === 'rewards' ? 'home' : 'rewards')
                   }}
                   className={`px-3 py-1.5 rounded-2xl border-2 flex items-center gap-1.5 font-black text-sm shadow-2xs transition cursor-pointer ${screen === 'rewards'
-                      ? 'bg-cyan-600 border-cyan-700 text-white'
-                      : 'bg-cyan-100 border-cyan-300 text-cyan-900 hover:bg-cyan-200'
+                    ? 'bg-cyan-600 border-cyan-700 text-white'
+                    : 'bg-cyan-100 border-cyan-300 text-cyan-900 hover:bg-cyan-200'
                     }`}
                   title="Tabungan Berlian & Hadiah Orang Tua"
                 >
@@ -853,8 +880,8 @@ export function App() {
                     setScreen(screen === 'stickers' ? 'home' : 'stickers')
                   }}
                   className={`px-3 py-2 rounded-2xl border-2 text-xs font-extrabold flex items-center gap-1.5 transition cursor-pointer ${screen === 'stickers'
-                      ? 'bg-purple-600 border-purple-700 text-white'
-                      : 'bg-purple-50 border-purple-200 text-purple-700 hover:bg-purple-100'
+                    ? 'bg-purple-600 border-purple-700 text-white'
+                    : 'bg-purple-50 border-purple-200 text-purple-700 hover:bg-purple-100'
                     }`}
                 >
                   <Gift size={16} />
@@ -871,11 +898,10 @@ export function App() {
                   playClick(muted)
                   setScreen('admin')
                 }}
-                className={`px-3 py-2 rounded-2xl border-2 text-xs font-extrabold flex items-center gap-1.5 transition cursor-pointer ${
-                  screen === 'admin'
+                className={`px-3 py-2 rounded-2xl border-2 text-xs font-extrabold flex items-center gap-1.5 transition cursor-pointer ${screen === 'admin'
                     ? 'bg-indigo-700 border-indigo-800 text-white'
                     : 'bg-indigo-50 border-indigo-200 text-indigo-800 hover:bg-indigo-100'
-                }`}
+                  }`}
               >
                 <ShieldAlert size={15} />
                 <span className="hidden sm:inline">Superadmin</span>
@@ -891,11 +917,10 @@ export function App() {
                     playClick(muted)
                     setScreen(screen === 'throne' ? (isSuperAdmin ? 'admin' : 'home') : 'throne')
                   }}
-                  className={`px-3 py-2 rounded-2xl border-2 text-xs font-extrabold flex items-center gap-1.5 transition cursor-pointer ${
-                    screen === 'throne'
+                  className={`px-3 py-2 rounded-2xl border-2 text-xs font-extrabold flex items-center gap-1.5 transition cursor-pointer ${screen === 'throne'
                       ? 'bg-amber-500 border-amber-600 text-slate-900'
                       : 'bg-amber-50 border-amber-300 text-amber-900 hover:bg-amber-100'
-                  }`}
+                    }`}
                 >
                   <Crown size={15} />
                   <span className="hidden sm:inline">
@@ -910,8 +935,8 @@ export function App() {
                     setScreen(screen === 'manage' ? (isSuperAdmin ? 'admin' : 'throne') : 'manage')
                   }}
                   className={`p-2 rounded-2xl border-2 transition cursor-pointer ${screen === 'manage'
-                      ? 'bg-slate-800 border-slate-900 text-white'
-                      : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
+                    ? 'bg-slate-800 border-slate-900 text-white'
+                    : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
                     }`}
                   title="Kelola Soal Lokal"
                 >
@@ -1061,6 +1086,7 @@ export function App() {
                 stars={progress.stars}
                 bestStreak={progress.bestStreak}
                 completedLevels={progress.completedLevels}
+                levelStars={progress.levelStars}
                 petId={progress.petId}
                 petXp={progress.petXp}
                 petBounce={petBounce}
@@ -1084,1157 +1110,1193 @@ export function App() {
               />
             )}
 
-        {/* === SCREEN 1B: PETA HARTA KARUN === */}
-        {screen === 'map' && (
-          <TreasureMap
-            world={activeWorldInfo}
-            questions={mapelFilteredQuestions.filter((q) => q.worldId === activeWorld)}
-            completedLevels={progress.completedLevels}
-            claimedChests={progress.claimedChests}
-            petEmoji={activePetStage.emoji}
-            activeMapelLabel={selectedMapel}
-            onBack={() => {
-              playClick(muted)
-              setScreen('home')
-            }}
-            onSelectLevel={(lvl) => startLevel(activeWorld, lvl)}
-            onClaimChest={() => handleClaimChest(activeWorld)}
-          />
-        )}
-
-        {/* === SCREEN 1C: MODE ARKADE === */}
-        {screen === 'timeattack' && (
-          <TimeAttackGame
-            muted={muted}
-            onBack={() => {
-              playClick(muted)
-              setScreen('home')
-            }}
-            onEarnStars={(s) =>
-              setProgress((prev) => ({
-                ...prev,
-                stars: prev.stars + s,
-                diamonds: prev.diamonds + Math.max(1, Math.floor(s / 10)),
-              }))
-            }
-          />
-        )}
-        {screen === 'memory' && (
-          <MemoryFlipGame
-            muted={muted}
-            onBack={() => {
-              playClick(muted)
-              setScreen('home')
-            }}
-            onEarnStars={(s) =>
-              setProgress((prev) => ({
-                ...prev,
-                stars: prev.stars + s,
-                diamonds: prev.diamonds + 3,
-              }))
-            }
-          />
-        )}
-        {screen === 'duel' && (
-          <Duel2PGame
-            muted={muted}
-            onBack={() => {
-              playClick(muted)
-              setScreen('home')
-            }}
-            onEarnStars={(s) =>
-              setProgress((prev) => ({
-                ...prev,
-                stars: prev.stars + s,
-                diamonds: prev.diamonds + 2,
-              }))
-            }
-          />
-        )}
-
-        {/* === SCREEN 2: BERMAIN KUIS & MINI-GAME === */}
-        {screen === 'play' && (
-          <div className="max-w-2xl mx-auto space-y-5 animate-pop">
-            {/* Bar Atas */}
-            <div className="flex items-center justify-between gap-3">
-              <button
-                type="button"
-                onClick={() => {
+            {/* === SCREEN 1B: PETA HARTA KARUN === */}
+            {screen === 'map' && (
+              <TreasureMap
+                world={activeWorldInfo}
+                questions={mapelFilteredQuestions.filter((q) => q.worldId === activeWorld)}
+                completedLevels={progress.completedLevels}
+                levelStars={progress.levelStars}
+                claimedChests={progress.claimedChests}
+                petEmoji={activePetStage.emoji}
+                activeMapelLabel={selectedMapel}
+                onBack={() => {
                   playClick(muted)
-                  setScreen(playContext.mode === 'quick' ? 'home' : 'map')
+                  setScreen('home')
                 }}
-                className="px-3.5 py-2 rounded-2xl bg-white border-2 border-slate-200 text-slate-700 font-bold text-xs flex items-center gap-1.5 hover:bg-slate-50 cursor-pointer"
-              >
-                <ArrowLeft size={16} />
-                <span>{playContext.mode === 'quick' ? 'Ke Beranda' : 'Ke Peta'}</span>
-              </button>
+                onSelectLevel={(lvl) => startLevel(activeWorld, lvl)}
+                onClaimChest={() => handleClaimChest(activeWorld)}
+              />
+            )}
 
-              <div
-                className={`px-3.5 py-1.5 rounded-2xl font-extrabold text-xs ${
-                  playContext.mode === 'quick'
-                    ? 'bg-sky-100 text-sky-900'
-                    : activeWorldInfo.badgeBg
-                }`}
-              >
-                {playContext.mode === 'quick'
-                  ? `${playContext.emoji} ${playContext.title}`
-                  : `${activeWorldInfo.emoji} ${activeWorldInfo.title} • Level ${activeLevel}`}
-              </div>
+            {/* === SCREEN 1C: MODE ARKADE === */}
+            {screen === 'timeattack' && (
+              <TimeAttackGame
+                muted={muted}
+                onBack={() => {
+                  playClick(muted)
+                  setScreen('home')
+                }}
+                onEarnStars={(s) =>
+                  setProgress((prev) => ({
+                    ...prev,
+                    stars: prev.stars + s,
+                    diamonds: prev.diamonds + Math.max(1, Math.floor(s / 10)),
+                  }))
+                }
+              />
+            )}
+            {screen === 'memory' && (
+              <MemoryFlipGame
+                muted={muted}
+                onBack={() => {
+                  playClick(muted)
+                  setScreen('home')
+                }}
+                onEarnStars={(s) =>
+                  setProgress((prev) => ({
+                    ...prev,
+                    stars: prev.stars + s,
+                    diamonds: prev.diamonds + 3,
+                  }))
+                }
+              />
+            )}
+            {screen === 'duel' && (
+              <Duel2PGame
+                muted={muted}
+                onBack={() => {
+                  playClick(muted)
+                  setScreen('home')
+                }}
+                onEarnStars={(s) =>
+                  setProgress((prev) => ({
+                    ...prev,
+                    stars: prev.stars + s,
+                    diamonds: prev.diamonds + 2,
+                  }))
+                }
+              />
+            )}
 
-              {streak >= 2 && (
-                <div className="px-3 py-1.5 rounded-2xl bg-orange-100 border-2 border-orange-300 text-orange-700 font-black text-xs flex items-center gap-1 animate-bounce">
-                  <Flame size={15} className="fill-orange-500 text-orange-500" />
-                  <span>{streak}x Kombo!</span>
-                </div>
-              )}
-            </div>
-
-            {levelDone ? (
-              /* Layar Kemenangan Level */
-              <div className="bg-white rounded-3xl border-4 border-amber-300 p-8 text-center space-y-5 shadow-lg animate-pop">
-                <div className="text-6xl">{activePetStage.emoji}🏆</div>
-                <h2 className="text-2xl sm:text-3xl font-black text-slate-800">
-                  {playContext.mode === 'quick'
-                    ? `Hore! ${playContext.title} Selesai!`
-                    : `Hore! Pulau Level ${activeLevel} Selesai!`}
-                </h2>
-                <p className="text-sm text-slate-600">
-                  Kamu menjawab benar <strong>{sessionCorrect}</strong> dari{' '}
-                  <strong>{levelQuestions.length}</strong> tantangan dan mengumpulkan{' '}
-                  <strong className="text-amber-600">+{sessionStars} Bintang ⭐</strong> &amp;{' '}
-                  <strong className="text-cyan-600">+{sessionDiamonds} Berlian 💎</strong>!
-                </p>
-                <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+            {/* === SCREEN 2: BERMAIN KUIS & MINI-GAME === */}
+            {screen === 'play' && (
+              <div className="max-w-2xl mx-auto space-y-5 animate-pop">
+                {/* Bar Atas */}
+                <div className="flex items-center justify-between gap-3">
                   <button
                     type="button"
-                    onClick={() =>
-                      playContext.mode === 'quick'
-                        ? startQuickPlay(playContext.quickGameType, playContext.title, playContext.emoji)
-                        : startLevel(activeWorld, activeLevel)
-                    }
-                    className="px-5 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-extrabold text-sm flex items-center gap-2 cursor-pointer"
+                    onClick={() => {
+                      playClick(muted)
+                      setScreen(playContext.mode === 'quick' ? 'home' : 'map')
+                    }}
+                    className="px-3.5 py-2 rounded-2xl bg-white border-2 border-slate-200 text-slate-700 font-bold text-xs flex items-center gap-1.5 hover:bg-slate-50 cursor-pointer"
                   >
-                    <RotateCcw size={16} />
-                    <span>Main Lagi</span>
+                    <ArrowLeft size={16} />
+                    <span>{playContext.mode === 'quick' ? 'Ke Beranda' : 'Ke Peta'}</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setScreen(playContext.mode === 'quick' ? 'home' : 'map')}
-                    className="px-6 py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-600 text-white font-extrabold text-sm shadow-md cursor-pointer"
-                  >
-                    {playContext.mode === 'quick' ? 'Pilih Permainan Lain 🎮' : 'Lanjut ke Peta 🗺️'}
-                  </button>
-                </div>
-              </div>
-            ) : currentQ ? (
-              <div
-                key={currentQ.id}
-                className="bg-white rounded-3xl border-2 border-sky-200 p-5 sm:p-7 shadow-md space-y-6 animate-pop"
-              >
-                {/* Progress Bar */}
-                <div className="space-y-1.5">
-                  <div className="flex justify-between text-xs font-extrabold text-slate-500">
-                    <span>Tantangan {qIndex + 1} dari {levelQuestions.length}</span>
-                    <span>+{sessionStars} ⭐ &bull; +{sessionDiamonds} 💎</span>
-                  </div>
-                  <div className="w-full h-3 bg-slate-100 rounded-full overflow-hidden">
-                    <div
-                      className="h-full bg-gradient-to-r from-sky-400 to-emerald-500 rounded-full transition-all duration-300"
-                      style={{ width: `${((qIndex + 1) / levelQuestions.length) * 100}%` }}
-                    />
-                  </div>
-                </div>
 
-                {/* Ilustrasi & Pertanyaan */}
-                <div className="text-center space-y-3">
-                  <div className="inline-flex items-center gap-2 px-5 py-3 rounded-3xl bg-sky-50 border-2 border-sky-100 text-4xl sm:text-5xl tracking-wider">
-                    <span>{currentQ.emoji}</span>
-                  </div>
-                  <h2 className="text-lg sm:text-2xl font-black text-slate-800 leading-snug">
-                    {currentQ.prompt}
-                  </h2>
-                  <button
-                    type="button"
-                    onClick={() => speakText(currentQ.prompt, muted)}
-                    className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold text-xs cursor-pointer transition"
+                  <div
+                    className={`px-3.5 py-1.5 rounded-2xl font-extrabold text-xs ${playContext.mode === 'quick'
+                        ? 'bg-sky-100 text-sky-900'
+                        : activeWorldInfo.badgeBg
+                      }`}
                   >
-                    <Volume2 size={15} />
-                    <span>Bacakan Soal</span>
-                  </button>
-                </div>
+                    {playContext.mode === 'quick'
+                      ? `${playContext.emoji} ${playContext.title}`
+                      : `${activeWorldInfo.emoji} ${activeWorldInfo.title} • Level ${activeLevel}`}
+                  </div>
 
-                {/* Renderer Sesuai Jenis Mini-Game */}
-                {qType === 'balloon' ? (
-                  <BalloonGame
-                    options={currentQ.options}
-                    correctIndex={currentQ.correctIndex}
-                    answered={selectedIdx !== null}
-                    selectedIdx={selectedIdx}
-                    onPick={handleAnswerChoice}
-                  />
-                ) : qType === 'order' && currentQ.orderItems ? (
-                  <OrderGame
-                    orderItems={currentQ.orderItems}
-                    answered={selectedIdx !== null}
-                    muted={muted}
-                    onComplete={(ok) => recordResult(ok, 0)}
-                  />
-                ) : qType === 'match' && currentQ.matchPairs ? (
-                  <MatchGame
-                    matchPairs={currentQ.matchPairs}
-                    answered={selectedIdx !== null}
-                    muted={muted}
-                    onComplete={(ok) => recordResult(ok, 0)}
-                  />
-                ) : qType === 'multi' ? (
-                  <div className="space-y-4">
-                    <div className="text-center text-xs font-extrabold text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-xl py-1.5 px-3">
-                      ☑️ Pilih satu atau lebih jawaban yang benar, lalu tekan Periksa Jawaban!
+                  {streak >= 2 && (
+                    <div className="px-3 py-1.5 rounded-2xl bg-orange-100 border-2 border-orange-300 text-orange-700 font-black text-xs flex items-center gap-1 animate-bounce">
+                      <Flame size={15} className="fill-orange-500 text-orange-500" />
+                      <span>{streak}x Kombo!</span>
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      {currentQ.options.map((opt, idx) => {
-                        const checked = multiSelected.includes(idx)
-                        const expected = currentQ.correctIndices || []
-                        const isRightOpt = expected.includes(idx)
-                        let btnClass = checked
-                          ? 'bg-indigo-100 border-indigo-500 text-indigo-950'
-                          : 'bg-slate-50 hover:bg-indigo-50 border-slate-200 text-slate-800'
+                  )}
+                </div>
 
-                        if (selectedIdx !== null) {
-                          if (isRightOpt) {
-                            btnClass = 'bg-emerald-100 border-emerald-500 text-emerald-900'
-                          } else if (checked && !isRightOpt) {
-                            btnClass = 'bg-rose-100 border-rose-400 text-rose-900 animate-wiggle'
-                          } else {
-                            btnClass = 'bg-slate-50 border-slate-200 text-slate-400 opacity-60'
-                          }
-                        }
-
-                        return (
-                          <button
-                            key={idx}
-                            type="button"
-                            disabled={selectedIdx !== null}
-                            onClick={() => {
-                              playClick(muted)
-                              setMultiSelected((prev) =>
-                                prev.includes(idx) ? prev.filter((i) => i !== idx) : [...prev, idx]
-                              )
-                            }}
-                            className={`p-4 rounded-2xl border-2 font-extrabold text-base text-left transition flex items-center gap-3 cursor-pointer ${btnClass}`}
-                          >
-                            <span className="w-7 h-7 rounded-lg bg-white border border-slate-300 flex items-center justify-center font-black text-sm shrink-0">
-                              {checked ? '✓' : ''}
-                            </span>
-                            <span className="flex-1">{opt}</span>
-                          </button>
-                        )
-                      })}
-                    </div>
-                    {selectedIdx === null && (
-                      <div className="text-center">
-                        <button
-                          type="button"
-                          disabled={multiSelected.length === 0}
-                          onClick={() => {
-                            const sortedPicked = [...multiSelected].sort((a, b) => a - b)
-                            const sortedExpected = [...(currentQ.correctIndices || [])].sort(
-                              (a, b) => a - b
+                {levelDone ? (
+                  /* Layar Kemenangan Level */
+                  (() => {
+                    const earnedIslandStars = calcIslandStars(sessionCorrect, levelQuestions.length)
+                    return (
+                      <div className="bg-white rounded-3xl border-4 border-amber-300 p-8 text-center space-y-5 shadow-lg animate-pop">
+                        {/* Bintang Pulau (3 jika benar semua, 2 jika benar sebagian) */}
+                        <div className="flex items-center justify-center gap-3">
+                          {[1, 2, 3].map((slot) => {
+                            const lit = slot <= earnedIslandStars
+                            return (
+                              <div
+                                key={slot}
+                                className={`transition-transform ${slot === 2 ? '-translate-y-2 scale-110' : ''
+                                  }`}
+                              >
+                                <Star
+                                  size={46}
+                                  className={
+                                    lit
+                                      ? 'fill-amber-400 text-amber-500 drop-shadow-md'
+                                      : 'fill-slate-100 text-slate-300'
+                                  }
+                                />
+                              </div>
                             )
-                            const ok =
-                              sortedPicked.length === sortedExpected.length &&
-                              sortedPicked.every((v, i) => v === sortedExpected[i])
-                            recordResult(ok, 0)
-                          }}
-                          className="px-6 py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white font-black text-sm shadow-md cursor-pointer transition"
-                        >
-                          Periksa Jawaban ({multiSelected.length} dipilih)
-                        </button>
+                          })}
+                        </div>
+
+                        <div className="text-4xl">{activePetStage.emoji} {earnedIslandStars > 0 ? '🏆' : '💪'}</div>
+                        <h2 className="text-2xl sm:text-3xl font-black text-slate-800">
+                          {earnedIslandStars === 3
+                            ? playContext.mode === 'quick'
+                              ? `Sempurna! ${playContext.title} 3 Bintang!`
+                              : `Sempurna! Pulau Level ${activeLevel} (3 ⭐)!`
+                            : earnedIslandStars === 2
+                              ? playContext.mode === 'quick'
+                                ? `Bagus! ${playContext.title} Selesai (2 ⭐)`
+                                : `Bagus! Pulau Level ${activeLevel} Selesai (2 ⭐)`
+                              : 'Yuk Coba Lagi!'}
+                        </h2>
+                        <p className="text-sm text-slate-600">
+                          Kamu menjawab benar <strong>{sessionCorrect}</strong> dari{' '}
+                          <strong>{levelQuestions.length}</strong> tantangan dan mengumpulkan{' '}
+                          <strong className="text-amber-600">+{sessionStars} Bintang ⭐</strong> &amp;{' '}
+                          <strong className="text-cyan-600">+{sessionDiamonds} Berlian 💎</strong>!
+                        </p>
+                        {earnedIslandStars === 2 && (
+                          <div className="inline-block px-4 py-1.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold">
+                            💡 Jawab benar semua untuk meraih 3 Bintang penuh!
+                          </div>
+                        )}
+                        <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              playContext.mode === 'quick'
+                                ? startQuickPlay(playContext.quickGameType, playContext.title, playContext.emoji)
+                                : startLevel(activeWorld, activeLevel)
+                            }
+                            className="px-5 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-extrabold text-sm flex items-center gap-2 cursor-pointer"
+                          >
+                            <RotateCcw size={16} />
+                            <span>{earnedIslandStars < 3 ? 'Main Lagi (Kejar 3 ⭐)' : 'Main Lagi'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setScreen(playContext.mode === 'quick' ? 'home' : 'map')}
+                            className="px-6 py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-600 text-white font-extrabold text-sm shadow-md cursor-pointer"
+                          >
+                            {playContext.mode === 'quick' ? 'Pilih Permainan Lain 🎮' : 'Lanjut ke Peta 🗺️'}
+                          </button>
+                        </div>
+                      </div>
+                    )
+                  })()
+                ) : currentQ ? (
+                  <div
+                    key={currentQ.id}
+                    className="bg-white rounded-3xl border-2 border-sky-200 p-5 sm:p-7 shadow-md space-y-6 animate-pop"
+                  >
+                    {/* Progress Bar */}
+                    <div className="space-y-1.5">
+                      <div className="flex justify-between text-xs font-extrabold text-slate-500">
+                        <span>Tantangan {qIndex + 1} dari {levelQuestions.length}</span>
+                        <span>+{sessionStars} ⭐ &bull; +{sessionDiamonds} 💎</span>
+                      </div>
+                      <div className="w-full h-3 bg-slate-100 rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-gradient-to-r from-sky-400 to-emerald-500 rounded-full transition-all duration-300"
+                          style={{ width: `${((qIndex + 1) / levelQuestions.length) * 100}%` }}
+                        />
+                      </div>
+                    </div>
+
+                    {/* Ilustrasi & Pertanyaan */}
+                    <div className="text-center space-y-3">
+                      <div className="inline-flex items-center gap-2 px-5 py-3 rounded-3xl bg-sky-50 border-2 border-sky-100 text-4xl sm:text-5xl tracking-wider">
+                        <span>{currentQ.emoji}</span>
+                      </div>
+                      <h2 className="text-lg sm:text-2xl font-black text-slate-800 leading-snug">
+                        {currentQ.prompt}
+                      </h2>
+                      <button
+                        type="button"
+                        onClick={() => speakText(currentQ.prompt, muted)}
+                        className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold text-xs cursor-pointer transition"
+                      >
+                        <Volume2 size={15} />
+                        <span>Bacakan Soal</span>
+                      </button>
+                    </div>
+
+                    {/* Renderer Sesuai Jenis Mini-Game */}
+                    {qType === 'balloon' ? (
+                      <BalloonGame
+                        options={currentQ.options}
+                        correctIndex={currentQ.correctIndex}
+                        answered={selectedIdx !== null}
+                        selectedIdx={selectedIdx}
+                        onPick={handleAnswerChoice}
+                      />
+                    ) : qType === 'order' && currentQ.orderItems ? (
+                      <OrderGame
+                        orderItems={currentQ.orderItems}
+                        answered={selectedIdx !== null}
+                        muted={muted}
+                        onComplete={(ok) => recordResult(ok, 0)}
+                      />
+                    ) : qType === 'match' && currentQ.matchPairs ? (
+                      <MatchGame
+                        matchPairs={currentQ.matchPairs}
+                        answered={selectedIdx !== null}
+                        muted={muted}
+                        onComplete={(ok) => recordResult(ok, 0)}
+                      />
+                    ) : qType === 'multi' ? (
+                      <div className="space-y-4">
+                        <div className="text-center text-xs font-extrabold text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-xl py-1.5 px-3">
+                          ☑️ Pilih satu atau lebih jawaban yang benar, lalu tekan Periksa Jawaban!
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          {currentQ.options.map((opt, idx) => {
+                            const checked = multiSelected.includes(idx)
+                            const expected = currentQ.correctIndices || []
+                            const isRightOpt = expected.includes(idx)
+                            let btnClass = checked
+                              ? 'bg-indigo-100 border-indigo-500 text-indigo-950'
+                              : 'bg-slate-50 hover:bg-indigo-50 border-slate-200 text-slate-800'
+
+                            if (selectedIdx !== null) {
+                              if (isRightOpt) {
+                                btnClass = 'bg-emerald-100 border-emerald-500 text-emerald-900'
+                              } else if (checked && !isRightOpt) {
+                                btnClass = 'bg-rose-100 border-rose-400 text-rose-900 animate-wiggle'
+                              } else {
+                                btnClass = 'bg-slate-50 border-slate-200 text-slate-400 opacity-60'
+                              }
+                            }
+
+                            return (
+                              <button
+                                key={idx}
+                                type="button"
+                                disabled={selectedIdx !== null}
+                                onClick={() => {
+                                  playClick(muted)
+                                  setMultiSelected((prev) =>
+                                    prev.includes(idx) ? prev.filter((i) => i !== idx) : [...prev, idx]
+                                  )
+                                }}
+                                className={`p-4 rounded-2xl border-2 font-extrabold text-base text-left transition flex items-center gap-3 cursor-pointer ${btnClass}`}
+                              >
+                                <span className="w-7 h-7 rounded-lg bg-white border border-slate-300 flex items-center justify-center font-black text-sm shrink-0">
+                                  {checked ? '✓' : ''}
+                                </span>
+                                <span className="flex-1">{opt}</span>
+                              </button>
+                            )
+                          })}
+                        </div>
+                        {selectedIdx === null && (
+                          <div className="text-center">
+                            <button
+                              type="button"
+                              disabled={multiSelected.length === 0}
+                              onClick={() => {
+                                const sortedPicked = [...multiSelected].sort((a, b) => a - b)
+                                const sortedExpected = [...(currentQ.correctIndices || [])].sort(
+                                  (a, b) => a - b
+                                )
+                                const ok =
+                                  sortedPicked.length === sortedExpected.length &&
+                                  sortedPicked.every((v, i) => v === sortedExpected[i])
+                                recordResult(ok, 0)
+                              }}
+                              className="px-6 py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white font-black text-sm shadow-md cursor-pointer transition"
+                            >
+                              Periksa Jawaban ({multiSelected.length} dipilih)
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    ) : qType === 'truefalse' ? (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        {(currentQ.options.length >= 2 ? currentQ.options.slice(0, 2) : ['Benar', 'Salah']).map(
+                          (opt, idx) => {
+                            const isPicked = selectedIdx === idx
+                            const isRightOpt = idx === currentQ.correctIndex
+                            const isTrueBtn = idx === 0
+                            let btnClass = isTrueBtn
+                              ? 'bg-emerald-50 hover:bg-emerald-100 border-emerald-300 text-emerald-900'
+                              : 'bg-rose-50 hover:bg-rose-100 border-rose-300 text-rose-900'
+
+                            if (selectedIdx !== null) {
+                              if (isRightOpt) {
+                                btnClass = 'bg-emerald-200 border-emerald-600 text-emerald-950 scale-[1.02]'
+                              } else if (isPicked && !isRightOpt) {
+                                btnClass = 'bg-rose-200 border-rose-500 text-rose-950 animate-wiggle'
+                              } else {
+                                btnClass = 'bg-slate-50 border-slate-200 text-slate-400 opacity-60'
+                              }
+                            }
+
+                            return (
+                              <button
+                                key={idx}
+                                type="button"
+                                disabled={selectedIdx !== null}
+                                onClick={() => handleAnswerChoice(idx)}
+                                className={`p-6 rounded-3xl border-2 font-black text-xl flex items-center justify-center gap-3 cursor-pointer transition active:scale-95 ${btnClass}`}
+                              >
+                                <span>{isTrueBtn ? '✅' : '❌'}</span>
+                                <span>{opt}</span>
+                              </button>
+                            )
+                          }
+                        )}
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {currentQ.options.map((opt, idx) => {
+                          const isPicked = selectedIdx === idx
+                          const isRightOpt = idx === currentQ.correctIndex
+                          let btnClass =
+                            'bg-slate-50 hover:bg-sky-50 border-slate-200 hover:border-sky-400 text-slate-800'
+
+                          if (selectedIdx !== null) {
+                            if (isRightOpt) {
+                              btnClass = 'bg-emerald-100 border-emerald-500 text-emerald-900 scale-[1.02]'
+                            } else if (isPicked && !isRightOpt) {
+                              btnClass = 'bg-rose-100 border-rose-400 text-rose-900 animate-wiggle'
+                            } else {
+                              btnClass = 'bg-slate-50 border-slate-200 text-slate-400 opacity-60'
+                            }
+                          }
+
+                          const labels = ['A', 'B', 'C', 'D']
+                          return (
+                            <button
+                              key={idx}
+                              type="button"
+                              disabled={selectedIdx !== null}
+                              onClick={() => handleAnswerChoice(idx)}
+                              className={`p-4 rounded-2xl border-2 font-extrabold text-base text-left transition flex items-center gap-3 cursor-pointer active:scale-95 ${btnClass}`}
+                            >
+                              <span className="w-9 h-9 rounded-xl bg-white border border-slate-200 flex items-center justify-center font-black text-sm shrink-0 shadow-2xs">
+                                {labels[idx]}
+                              </span>
+                              <span className="flex-1">{opt}</span>
+                              {selectedIdx !== null && isRightOpt && (
+                                <CheckCircle2 size={22} className="text-emerald-600 shrink-0" />
+                              )}
+                              {selectedIdx !== null && isPicked && !isRightOpt && (
+                                <XCircle size={22} className="text-rose-600 shrink-0" />
+                              )}
+                            </button>
+                          )
+                        })}
                       </div>
                     )}
-                  </div>
-                ) : qType === 'truefalse' ? (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    {(currentQ.options.length >= 2 ? currentQ.options.slice(0, 2) : ['Benar', 'Salah']).map(
-                      (opt, idx) => {
-                        const isPicked = selectedIdx === idx
-                        const isRightOpt = idx === currentQ.correctIndex
-                        const isTrueBtn = idx === 0
-                        let btnClass = isTrueBtn
-                          ? 'bg-emerald-50 hover:bg-emerald-100 border-emerald-300 text-emerald-900'
-                          : 'bg-rose-50 hover:bg-rose-100 border-rose-300 text-rose-900'
 
-                        if (selectedIdx !== null) {
-                          if (isRightOpt) {
-                            btnClass = 'bg-emerald-200 border-emerald-600 text-emerald-950 scale-[1.02]'
-                          } else if (isPicked && !isRightOpt) {
-                            btnClass = 'bg-rose-200 border-rose-500 text-rose-950 animate-wiggle'
-                          } else {
-                            btnClass = 'bg-slate-50 border-slate-200 text-slate-400 opacity-60'
-                          }
-                        }
-
-                        return (
-                          <button
-                            key={idx}
-                            type="button"
-                            disabled={selectedIdx !== null}
-                            onClick={() => handleAnswerChoice(idx)}
-                            className={`p-6 rounded-3xl border-2 font-black text-xl flex items-center justify-center gap-3 cursor-pointer transition active:scale-95 ${btnClass}`}
-                          >
-                            <span>{isTrueBtn ? '✅' : '❌'}</span>
-                            <span>{opt}</span>
-                          </button>
-                        )
-                      }
+                    {/* Penjelasan & Tombol Lanjut */}
+                    {selectedIdx !== null && (
+                      <div
+                        className={`p-4 rounded-2xl border-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-pop ${isCorrect
+                          ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                          : 'bg-amber-50 border-amber-300 text-amber-900'
+                          }`}
+                      >
+                        <div className="text-sm font-bold flex items-center gap-2">
+                          <span className="text-xl">{activePetStage.emoji}</span>
+                          <span>
+                            {isCorrect ? 'Hebat! ' : 'Tetap semangat! '}
+                            {currentQ.explanation}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleNextQuestion}
+                          className="px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-extrabold text-xs shrink-0 cursor-pointer"
+                        >
+                          {qIndex + 1 < levelQuestions.length ? 'Lanjut →' : 'Lihat Hasil 🏆'}
+                        </button>
+                      </div>
                     )}
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {currentQ.options.map((opt, idx) => {
-                      const isPicked = selectedIdx === idx
-                      const isRightOpt = idx === currentQ.correctIndex
-                      let btnClass =
-                        'bg-slate-50 hover:bg-sky-50 border-slate-200 hover:border-sky-400 text-slate-800'
-
-                      if (selectedIdx !== null) {
-                        if (isRightOpt) {
-                          btnClass = 'bg-emerald-100 border-emerald-500 text-emerald-900 scale-[1.02]'
-                        } else if (isPicked && !isRightOpt) {
-                          btnClass = 'bg-rose-100 border-rose-400 text-rose-900 animate-wiggle'
-                        } else {
-                          btnClass = 'bg-slate-50 border-slate-200 text-slate-400 opacity-60'
-                        }
-                      }
-
-                      const labels = ['A', 'B', 'C', 'D']
-                      return (
-                        <button
-                          key={idx}
-                          type="button"
-                          disabled={selectedIdx !== null}
-                          onClick={() => handleAnswerChoice(idx)}
-                          className={`p-4 rounded-2xl border-2 font-extrabold text-base text-left transition flex items-center gap-3 cursor-pointer active:scale-95 ${btnClass}`}
-                        >
-                          <span className="w-9 h-9 rounded-xl bg-white border border-slate-200 flex items-center justify-center font-black text-sm shrink-0 shadow-2xs">
-                            {labels[idx]}
-                          </span>
-                          <span className="flex-1">{opt}</span>
-                          {selectedIdx !== null && isRightOpt && (
-                            <CheckCircle2 size={22} className="text-emerald-600 shrink-0" />
-                          )}
-                          {selectedIdx !== null && isPicked && !isRightOpt && (
-                            <XCircle size={22} className="text-rose-600 shrink-0" />
-                          )}
-                        </button>
-                      )
-                    })}
+                  <div className="bg-white rounded-3xl p-8 text-center text-slate-500">
+                    Belum ada soal di level ini.
                   </div>
                 )}
-
-                {/* Penjelasan & Tombol Lanjut */}
-                {selectedIdx !== null && (
-                  <div
-                    className={`p-4 rounded-2xl border-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-pop ${isCorrect
-                        ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
-                        : 'bg-amber-50 border-amber-300 text-amber-900'
-                      }`}
-                  >
-                    <div className="text-sm font-bold flex items-center gap-2">
-                      <span className="text-xl">{activePetStage.emoji}</span>
-                      <span>
-                        {isCorrect ? 'Hebat! ' : 'Tetap semangat! '}
-                        {currentQ.explanation}
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={handleNextQuestion}
-                      className="px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-extrabold text-xs shrink-0 cursor-pointer"
-                    >
-                      {qIndex + 1 < levelQuestions.length ? 'Lanjut →' : 'Lihat Hasil 🏆'}
-                    </button>
-                  </div>
-                )}
-              </div>
-            ) : (
-              <div className="bg-white rounded-3xl p-8 text-center text-slate-500">
-                Belum ada soal di level ini.
               </div>
             )}
-          </div>
-        )}
 
-        {/* === SCREEN 3: KOLEKSI STIKER === */}
-        {screen === 'stickers' && (
-          <div className="max-w-3xl mx-auto space-y-5 animate-pop">
-            <div className="flex items-center justify-between">
-              <h2 className="text-xl font-black text-slate-800">
-                Koleksi Stiker &amp; Avatar Lucu 🎁
-              </h2>
-              <button
-                type="button"
-                onClick={() => setScreen('home')}
-                className="px-4 py-2 rounded-2xl bg-white border-2 border-slate-200 text-xs font-bold cursor-pointer"
-              >
-                ← Kembali Main
-              </button>
-            </div>
-            <p className="text-xs text-slate-600">
-              Tukarkan bintang yang sudah kamu kumpulkan untuk membuka stiker dan menjadikannya avatar profilmu!
-            </p>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
-              {STICKERS.map((st) => {
-                const owned = progress.unlockedStickers.includes(st.id)
-                const isEquipped = progress.activeAvatar === st.emoji
-                return (
-                  <div
-                    key={st.id}
-                    className={`bg-white rounded-3xl border-2 p-5 text-center space-y-3 ${isEquipped ? 'border-purple-500 shadow-md' : 'border-slate-200'
-                      }`}
+            {/* === SCREEN 3: KOLEKSI STIKER === */}
+            {screen === 'stickers' && (
+              <div className="max-w-3xl mx-auto space-y-5 animate-pop">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-xl font-black text-slate-800">
+                    Koleksi Stiker &amp; Avatar Lucu 🎁
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => setScreen('home')}
+                    className="px-4 py-2 rounded-2xl bg-white border-2 border-slate-200 text-xs font-bold cursor-pointer"
                   >
-                    <div className="text-5xl">{st.emoji}</div>
-                    <div className="font-black text-sm text-slate-800">{st.name}</div>
-                    <button
-                      type="button"
-                      onClick={() => handleUnlockSticker(st.id, st.emoji, st.cost)}
-                      className={`w-full py-2 rounded-xl font-extrabold text-xs cursor-pointer transition ${isEquipped
-                          ? 'bg-purple-600 text-white'
-                          : owned
-                            ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
-                            : progress.stars >= st.cost
-                              ? 'bg-amber-400 hover:bg-amber-500 text-slate-900'
-                              : 'bg-slate-100 text-slate-400 cursor-not-allowed'
-                        }`}
-                    >
-                      {isEquipped
-                        ? 'Sedang Dipakai ✓'
-                        : owned
-                          ? 'Pakai Avatar'
-                          : `Buka (${st.cost} ⭐)`}
-                    </button>
-                  </div>
-                )
-              })}
-            </div>
-          </div>
-        )}
-
-        {/* === SCREEN 3B: TABUNGAN BERLIAN & HADIAH ORANG TUA === */}
-        {screen === 'rewards' && (
-          <div className="max-w-3xl mx-auto space-y-6 animate-pop">
-            <div className="flex items-center justify-between">
-              <h2 className="text-xl font-black text-slate-800 flex items-center gap-2">
-                <span>💎 Tabungan Berlian &amp; Hadiah Semangat</span>
-              </h2>
-              <button
-                type="button"
-                onClick={() => setScreen('home')}
-                className="px-4 py-2 rounded-2xl bg-white border-2 border-slate-200 text-xs font-bold cursor-pointer"
-              >
-                ← Kembali Main
-              </button>
-            </div>
-
-            {/* Kartu Saldo Berlian */}
-            <div className="rounded-3xl bg-gradient-to-r from-cyan-500 to-blue-600 text-white p-6 shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div>
-                <div className="text-xs font-bold uppercase tracking-wider text-cyan-100">
-                  Berlian Terkumpul
+                    ← Kembali Main
+                  </button>
                 </div>
-                <div className="text-4xl font-black mt-1 flex items-center gap-2">
-                  <span>💎 {progress.diamonds} Berlian</span>
-                </div>
-                <div className="text-sm text-cyan-100 mt-1 font-semibold">
-                  Nilai Hadiah Orang Tua:{' '}
-                  <strong className="text-white">
-                    Rp {(progress.diamonds * progress.diamondRateRp).toLocaleString('id-ID')}
-                  </strong>{' '}
-                  (1 💎 = Rp {progress.diamondRateRp.toLocaleString('id-ID')})
-                </div>
-              </div>
-              <div className="bg-white/15 rounded-2xl p-3.5 text-xs space-y-1">
-                <div className="font-bold">Cara Dapat Berlian:</div>
-                <div>• Jawab benar: <strong>+1 💎</strong></div>
-                <div>• Kombo 3x benar: <strong>+2 💎</strong></div>
-                <div>• Buka Peti Harta Karun: <strong>+10 💎</strong></div>
-              </div>
-            </div>
-
-            {/* Panel Khusus Orang Tua */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              {/* Pengaturan Nilai Berlian (Khusus Raja) atau Info Kurs (Untuk Ksatria) */}
-              {isRaja ? (
-                <div className="bg-white rounded-3xl border-2 border-slate-200 p-5 space-y-3 text-xs">
-                  <div className="font-black text-sm text-slate-800">
-                    ⚙️ Aturan Hadiah (Untuk Orang Tua)
-                  </div>
-                  <p className="text-slate-500">
-                    Tentukan nilai uang saku/hadiah per 1 Berlian yang didapat anak.
-                  </p>
-                  <div>
-                    <label className="font-bold block mb-1">Nilai 1 Berlian (Rp)</label>
-                    <input
-                      type="number"
-                      min={0}
-                      step={100}
-                      value={progress.diamondRateRp}
-                      onChange={(e) =>
-                        setProgress((prev) => ({
-                          ...prev,
-                          diamondRateRp: Math.max(0, Number(e.target.value) || 0),
-                        }))
-                      }
-                      className="w-full border border-slate-200 rounded-xl px-3 py-2.5 bg-slate-50 font-black text-sm"
-                    />
-                  </div>
-                  <div className="flex flex-wrap gap-2 pt-1">
-                    {[200, 500, 1000, 2000].map((val) => (
-                      <button
-                        key={val}
-                        type="button"
-                        onClick={() => setProgress((prev) => ({ ...prev, diamondRateRp: val }))}
-                        className={`px-3 py-1.5 rounded-xl font-bold border cursor-pointer ${progress.diamondRateRp === val
-                            ? 'bg-cyan-600 text-white border-cyan-700'
-                            : 'bg-slate-50 text-slate-700 border-slate-200'
+                <p className="text-xs text-slate-600">
+                  Tukarkan bintang yang sudah kamu kumpulkan untuk membuka stiker dan menjadikannya avatar profilmu!
+                </p>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
+                  {STICKERS.map((st) => {
+                    const owned = progress.unlockedStickers.includes(st.id)
+                    const isEquipped = progress.activeAvatar === st.emoji
+                    return (
+                      <div
+                        key={st.id}
+                        className={`bg-white rounded-3xl border-2 p-5 text-center space-y-3 ${isEquipped ? 'border-purple-500 shadow-md' : 'border-slate-200'
                           }`}
                       >
-                        Rp {val.toLocaleString('id-ID')}
-                      </button>
-                    ))}
-                  </div>
+                        <div className="text-5xl">{st.emoji}</div>
+                        <div className="font-black text-sm text-slate-800">{st.name}</div>
+                        <button
+                          type="button"
+                          onClick={() => handleUnlockSticker(st.id, st.emoji, st.cost)}
+                          className={`w-full py-2 rounded-xl font-extrabold text-xs cursor-pointer transition ${isEquipped
+                            ? 'bg-purple-600 text-white'
+                            : owned
+                              ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
+                              : progress.stars >= st.cost
+                                ? 'bg-amber-400 hover:bg-amber-500 text-slate-900'
+                                : 'bg-slate-100 text-slate-400 cursor-not-allowed'
+                            }`}
+                        >
+                          {isEquipped
+                            ? 'Sedang Dipakai ✓'
+                            : owned
+                              ? 'Pakai Avatar'
+                              : `Buka (${st.cost} ⭐)`}
+                        </button>
+                      </div>
+                    )
+                  })}
                 </div>
-              ) : (
-                <div className="bg-white rounded-3xl border-2 border-amber-200 p-5 space-y-3 text-xs">
-                  <div className="font-black text-sm text-amber-900">
-                    📜 Ketentuan Kurs Berlian dari Raja
-                  </div>
-                  <p className="text-slate-600">
-                    Nilai tukar berlian ditetapkan oleh Raja / Orang Tua. Kumpulkan berlian dengan rajin belajar lalu ajukan pencairan!
-                  </p>
-                  <div className="rounded-2xl bg-amber-50 border border-amber-200 p-4">
-                    <div className="text-[11px] font-bold text-amber-700">Kurs Berlaku Saat Ini</div>
-                    <div className="text-2xl font-black text-amber-900 mt-1">
-                      1 💎 = Rp {progress.diamondRateRp.toLocaleString('id-ID')}
+              </div>
+            )}
+
+            {/* === SCREEN 3B: TABUNGAN BERLIAN & HADIAH ORANG TUA === */}
+            {screen === 'rewards' && (
+              <div className="max-w-3xl mx-auto space-y-6 animate-pop">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-xl font-black text-slate-800 flex items-center gap-2">
+                    <span>💎 Tabungan Berlian &amp; Hadiah Semangat</span>
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => setScreen('home')}
+                    className="px-4 py-2 rounded-2xl bg-white border-2 border-slate-200 text-xs font-bold cursor-pointer"
+                  >
+                    ← Kembali Main
+                  </button>
+                </div>
+
+                {/* Kartu Saldo Berlian */}
+                <div className="rounded-3xl bg-gradient-to-r from-cyan-500 to-blue-600 text-white p-6 shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div>
+                    <div className="text-xs font-bold uppercase tracking-wider text-cyan-100">
+                      Berlian Terkumpul
+                    </div>
+                    <div className="text-4xl font-black mt-1 flex items-center gap-2">
+                      <span>💎 {progress.diamonds} Berlian</span>
+                    </div>
+                    <div className="text-sm text-cyan-100 mt-1 font-semibold">
+                      Nilai Hadiah Orang Tua:{' '}
+                      <strong className="text-white">
+                        Rp {(progress.diamonds * progress.diamondRateRp).toLocaleString('id-ID')}
+                      </strong>{' '}
+                      (1 💎 = Rp {progress.diamondRateRp.toLocaleString('id-ID')})
                     </div>
                   </div>
+                  <div className="bg-white/15 rounded-2xl p-3.5 text-xs space-y-1">
+                    <div className="font-bold">Cara Dapat Berlian:</div>
+                    <div>• Jawab benar: <strong>+1 💎</strong></div>
+                    <div>• Kombo 3x benar: <strong>+2 💎</strong></div>
+                    <div>• Buka Peti Harta Karun: <strong>+10 💎</strong></div>
+                  </div>
                 </div>
-              )}
 
-              {/* Tukar / Cairkan Hadiah */}
-              <form
-                onSubmit={handleRedeemDiamonds}
-                className="bg-white rounded-3xl border-2 border-emerald-200 p-5 space-y-3 text-xs"
-              >
-                <div className="font-black text-sm text-emerald-900">
-                  {authUser?.role === 'ANAK'
-                    ? '👑 Ajukan Tukar Berlian ke Raja'
-                    : '🎁 Berikan Hadiah & Tukar Berlian'}
+                {/* Panel Khusus Orang Tua */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                  {/* Pengaturan Nilai Berlian (Khusus Raja) atau Info Kurs (Untuk Ksatria) */}
+                  {isRaja ? (
+                    <div className="bg-white rounded-3xl border-2 border-slate-200 p-5 space-y-3 text-xs">
+                      <div className="font-black text-sm text-slate-800">
+                        ⚙️ Aturan Hadiah (Untuk Orang Tua)
+                      </div>
+                      <p className="text-slate-500">
+                        Tentukan nilai uang saku/hadiah per 1 Berlian yang didapat anak.
+                      </p>
+                      <div>
+                        <label className="font-bold block mb-1">Nilai 1 Berlian (Rp)</label>
+                        <input
+                          type="number"
+                          min={0}
+                          step={100}
+                          value={progress.diamondRateRp}
+                          onChange={(e) =>
+                            setProgress((prev) => ({
+                              ...prev,
+                              diamondRateRp: Math.max(0, Number(e.target.value) || 0),
+                            }))
+                          }
+                          className="w-full border border-slate-200 rounded-xl px-3 py-2.5 bg-slate-50 font-black text-sm"
+                        />
+                      </div>
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        {[200, 500, 1000, 2000].map((val) => (
+                          <button
+                            key={val}
+                            type="button"
+                            onClick={() => setProgress((prev) => ({ ...prev, diamondRateRp: val }))}
+                            className={`px-3 py-1.5 rounded-xl font-bold border cursor-pointer ${progress.diamondRateRp === val
+                              ? 'bg-cyan-600 text-white border-cyan-700'
+                              : 'bg-slate-50 text-slate-700 border-slate-200'
+                              }`}
+                          >
+                            Rp {val.toLocaleString('id-ID')}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="bg-white rounded-3xl border-2 border-amber-200 p-5 space-y-3 text-xs">
+                      <div className="font-black text-sm text-amber-900">
+                        📜 Ketentuan Kurs Berlian dari Raja
+                      </div>
+                      <p className="text-slate-600">
+                        Nilai tukar berlian ditetapkan oleh Raja / Orang Tua. Kumpulkan berlian dengan rajin belajar lalu ajukan pencairan!
+                      </p>
+                      <div className="rounded-2xl bg-amber-50 border border-amber-200 p-4">
+                        <div className="text-[11px] font-bold text-amber-700">Kurs Berlaku Saat Ini</div>
+                        <div className="text-2xl font-black text-amber-900 mt-1">
+                          1 💎 = Rp {progress.diamondRateRp.toLocaleString('id-ID')}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Tukar / Cairkan Hadiah */}
+                  <form
+                    onSubmit={handleRedeemDiamonds}
+                    className="bg-white rounded-3xl border-2 border-emerald-200 p-5 space-y-3 text-xs"
+                  >
+                    <div className="font-black text-sm text-emerald-900">
+                      {authUser?.role === 'ANAK'
+                        ? '👑 Ajukan Tukar Berlian ke Raja'
+                        : '🎁 Berikan Hadiah & Tukar Berlian'}
+                    </div>
+                    <div>
+                      <label className="font-bold block mb-1">Jumlah Berlian Ditukar *</label>
+                      <input
+                        type="number"
+                        required
+                        min={1}
+                        max={Math.max(1, progress.diamonds)}
+                        placeholder={`Maksimal ${progress.diamonds} 💎`}
+                        value={redeemDiamonds}
+                        onChange={(e) => setRedeemDiamonds(e.target.value)}
+                        className="w-full border border-slate-200 rounded-xl px-3 py-2 bg-slate-50 font-bold"
+                      />
+                      {Number(redeemDiamonds) > 0 && (
+                        <div className="text-[11px] font-bold text-emerald-700 mt-1">
+                          Setara hadiah: Rp{' '}
+                          {(Number(redeemDiamonds) * progress.diamondRateRp).toLocaleString('id-ID')}
+                        </div>
+                      )}
+                    </div>
+                    <div>
+                      <label className="font-bold block mb-1">Catatan Hadiah</label>
+                      <input
+                        type="text"
+                        placeholder="Contoh: Uang jajan / Beli es krim"
+                        value={redeemNote}
+                        onChange={(e) => setRedeemNote(e.target.value)}
+                        className="w-full border border-slate-200 rounded-xl px-3 py-2 bg-slate-50"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={progress.diamonds <= 0}
+                      className="w-full py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-black cursor-pointer"
+                    >
+                      {authUser?.role === 'ANAK'
+                        ? 'Ajukan ke Raja 👑'
+                        : 'Konfirmasi Sudah Diberikan ✓'}
+                    </button>
+                  </form>
                 </div>
-                <div>
-                  <label className="font-bold block mb-1">Jumlah Berlian Ditukar *</label>
-                  <input
-                    type="number"
-                    required
-                    min={1}
-                    max={Math.max(1, progress.diamonds)}
-                    placeholder={`Maksimal ${progress.diamonds} 💎`}
-                    value={redeemDiamonds}
-                    onChange={(e) => setRedeemDiamonds(e.target.value)}
-                    className="w-full border border-slate-200 rounded-xl px-3 py-2 bg-slate-50 font-bold"
-                  />
-                  {Number(redeemDiamonds) > 0 && (
-                    <div className="text-[11px] font-bold text-emerald-700 mt-1">
-                      Setara hadiah: Rp{' '}
-                      {(Number(redeemDiamonds) * progress.diamondRateRp).toLocaleString('id-ID')}
+
+                {/* Riwayat Pemberian Hadiah */}
+                <div className="bg-white rounded-3xl border-2 border-slate-200 p-5 space-y-3">
+                  <div className="font-black text-sm text-slate-800">
+                    Riwayat Hadiah dari Orang Tua ({progress.rewardHistory.length})
+                  </div>
+                  {progress.rewardHistory.length === 0 ? (
+                    <div className="text-xs text-slate-400 italic py-4 text-center">
+                      Belum ada penukaran berlian. Kumpulkan terus berliannya ya!
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {progress.rewardHistory.map((item) => (
+                        <div
+                          key={item.id}
+                          className="p-3 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between text-xs"
+                        >
+                          <div>
+                            <div className="font-bold text-slate-800">{item.note}</div>
+                            <div className="text-[11px] text-slate-500">
+                              {item.date} &bull; {item.diamonds} 💎 ditukar
+                            </div>
+                          </div>
+                          <div className="text-right">
+                            <div className="font-black text-emerald-700">
+                              Rp {item.amountRp.toLocaleString('id-ID')}
+                            </div>
+                            {item.status && (
+                              <span
+                                className={`inline-block mt-0.5 px-2 py-0.5 rounded-full text-[10px] font-black ${item.status === 'APPROVED'
+                                    ? 'bg-emerald-100 text-emerald-800'
+                                    : item.status === 'REJECTED'
+                                      ? 'bg-rose-100 text-rose-800'
+                                      : 'bg-amber-100 text-amber-800'
+                                  }`}
+                              >
+                                {item.status === 'APPROVED'
+                                  ? 'Disetujui Raja 👑'
+                                  : item.status === 'REJECTED'
+                                    ? 'Ditolak'
+                                    : 'Menunggu Raja ⏳'}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      ))}
                     </div>
                   )}
                 </div>
-                <div>
-                  <label className="font-bold block mb-1">Catatan Hadiah</label>
-                  <input
-                    type="text"
-                    placeholder="Contoh: Uang jajan / Beli es krim"
-                    value={redeemNote}
-                    onChange={(e) => setRedeemNote(e.target.value)}
-                    className="w-full border border-slate-200 rounded-xl px-3 py-2 bg-slate-50"
-                  />
-                </div>
-                <button
-                  type="submit"
-                  disabled={progress.diamonds <= 0}
-                  className="w-full py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-black cursor-pointer"
-                >
-                  {authUser?.role === 'ANAK'
-                    ? 'Ajukan ke Raja 👑'
-                    : 'Konfirmasi Sudah Diberikan ✓'}
-                </button>
-              </form>
-            </div>
-
-            {/* Riwayat Pemberian Hadiah */}
-            <div className="bg-white rounded-3xl border-2 border-slate-200 p-5 space-y-3">
-              <div className="font-black text-sm text-slate-800">
-                Riwayat Hadiah dari Orang Tua ({progress.rewardHistory.length})
               </div>
-              {progress.rewardHistory.length === 0 ? (
-                <div className="text-xs text-slate-400 italic py-4 text-center">
-                  Belum ada penukaran berlian. Kumpulkan terus berliannya ya!
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  {progress.rewardHistory.map((item) => (
-                    <div
-                      key={item.id}
-                      className="p-3 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between text-xs"
+            )}
+
+            {/* === SCREEN 3D: PANEL SUPERADMIN === */}
+            {screen === 'admin' && isSuperAdmin && authUser && (
+              <SuperAdminPanel
+                currentUserId={authUser.id}
+                onOpenThroneTab={(tab) => {
+                  playClick(muted)
+                  setThroneTab(tab)
+                  setScreen('throne')
+                }}
+              />
+            )}
+
+            {/* === SCREEN 3C: SINGGASANA RAJA === */}
+            {screen === 'throne' && canManage && (
+              <KingdomThrone
+                questions={questions}
+                initialTab={throneTab}
+                isSuperAdmin={isSuperAdmin}
+                onQuestionsChange={setQuestions}
+                onWorldsChange={setMasterWorlds}
+                onBack={() => {
+                  playClick(muted)
+                  setScreen(isSuperAdmin ? 'admin' : 'home')
+                }}
+              />
+            )}
+
+            {/* === SCREEN 4: KELOLA SOAL (ORANG TUA / GURU) === */}
+            {screen === 'manage' && canManage && (
+              <div className="max-w-3xl mx-auto space-y-6 animate-pop">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-xl font-black text-slate-800">
+                      Mode Orang Tua / Guru — Kelola Soal
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      Tambahkan soal baru sesuai materi belajar anak (tersimpan otomatis di browser).
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setPromptModalOpen(true)}
+                      className="px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-900 text-xs font-black flex items-center gap-1.5 cursor-pointer"
                     >
-                      <div>
-                        <div className="font-bold text-slate-800">{item.note}</div>
-                        <div className="text-[11px] text-slate-500">
-                          {item.date} &bull; {item.diamonds} 💎 ditukar
-                        </div>
-                      </div>
-                      <div className="text-right">
-                        <div className="font-black text-emerald-700">
-                          Rp {item.amountRp.toLocaleString('id-ID')}
-                        </div>
-                        {item.status && (
-                          <span
-                            className={`inline-block mt-0.5 px-2 py-0.5 rounded-full text-[10px] font-black ${
-                              item.status === 'APPROVED'
-                                ? 'bg-emerald-100 text-emerald-800'
-                                : item.status === 'REJECTED'
-                                  ? 'bg-rose-100 text-rose-800'
-                                  : 'bg-amber-100 text-amber-800'
-                            }`}
-                          >
-                            {item.status === 'APPROVED'
-                              ? 'Disetujui Raja 👑'
-                              : item.status === 'REJECTED'
-                                ? 'Ditolak'
-                                : 'Menunggu Raja ⏳'}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  ))}
+                      <Wand2 size={14} />
+                      <span>Buat Prompt AI</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setImportModalOpen(true)}
+                      className="px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Upload size={14} />
+                      <span>Impor JSON</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => exportQuestionsToJson(questions)}
+                      className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Download size={14} />
+                      <span>Ekspor JSON</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleResetDefaultQuestions}
+                      className="px-3 py-2 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer"
+                    >
+                      Reset Soal Bawaan
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setScreen('home')}
+                      className="px-4 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold cursor-pointer"
+                    >
+                      ← Kembali
+                    </button>
+                  </div>
                 </div>
-              )}
-            </div>
-          </div>
-        )}
 
-        {/* === SCREEN 3D: PANEL SUPERADMIN === */}
-        {screen === 'admin' && isSuperAdmin && authUser && (
-          <SuperAdminPanel
-            currentUserId={authUser.id}
-            onOpenThroneTab={(tab) => {
-              playClick(muted)
-              setThroneTab(tab)
-              setScreen('throne')
-            }}
-          />
-        )}
-
-        {/* === SCREEN 3C: SINGGASANA RAJA === */}
-        {screen === 'throne' && canManage && (
-          <KingdomThrone
-            questions={questions}
-            initialTab={throneTab}
-            isSuperAdmin={isSuperAdmin}
-            onQuestionsChange={setQuestions}
-            onWorldsChange={setMasterWorlds}
-            onBack={() => {
-              playClick(muted)
-              setScreen(isSuperAdmin ? 'admin' : 'home')
-            }}
-          />
-        )}
-
-        {/* === SCREEN 4: KELOLA SOAL (ORANG TUA / GURU) === */}
-        {screen === 'manage' && canManage && (
-          <div className="max-w-3xl mx-auto space-y-6 animate-pop">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="text-xl font-black text-slate-800">
-                  Mode Orang Tua / Guru — Kelola Soal
-                </h2>
-                <p className="text-xs text-slate-500">
-                  Tambahkan soal baru sesuai materi belajar anak (tersimpan otomatis di browser).
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setPromptModalOpen(true)}
-                  className="px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-900 text-xs font-black flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Wand2 size={14} />
-                  <span>Buat Prompt AI</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setImportModalOpen(true)}
-                  className="px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Upload size={14} />
-                  <span>Impor JSON</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => exportQuestionsToJson(questions)}
-                  className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Download size={14} />
-                  <span>Ekspor JSON</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleResetDefaultQuestions}
-                  className="px-3 py-2 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer"
-                >
-                  Reset Soal Bawaan
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setScreen('home')}
-                  className="px-4 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold cursor-pointer"
-                >
-                  ← Kembali
-                </button>
-              </div>
-            </div>
-
-            <PromptGeneratorModal
-              open={promptModalOpen}
-              onClose={() => setPromptModalOpen(false)}
-              onProceedToImport={() => {
-                setPromptModalOpen(false)
-                setImportModalOpen(true)
-              }}
-            />
-
-            <QuestionImportModal
-              open={importModalOpen}
-              questions={questions}
-              onClose={() => setImportModalOpen(false)}
-              onImported={setQuestions}
-            />
-
-            <form
-              onSubmit={handleAddQuestion}
-              className="bg-white rounded-3xl border-2 border-slate-200 p-5 space-y-4 text-xs"
-            >
-              <div className="font-black text-sm text-slate-800 flex items-center gap-1.5">
-                <Plus size={16} className="text-emerald-600" />
-                <span>Tambah Soal Baru</span>
-              </div>
-
-              {/* Row 1: Tipe Soal, Dunia, Level, Emoji */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div>
-                  <label className="font-bold block mb-1">Tipe Soal</label>
-                  <select
-                    value={newQ.type}
-                    onChange={(e) => setNewQ({ ...newQ, type: e.target.value as QuestionType, correctIndices: [], correctIndex: 0 })}
-                    className="w-full border border-slate-200 rounded-xl px-3 py-2 bg-slate-50 font-semibold"
-                  >
-                    <option value="choice">📝 Pilihan Ganda</option>
-                    <option value="balloon">🎈 Balon</option>
-                    <option value="multi">☑️ Pilih Banyak</option>
-                    <option value="truefalse">✅❌ Benar / Salah</option>
-                    <option value="order">🔢 Mengurutkan</option>
-                    <option value="match">🧩 Memasangkan</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="font-bold block mb-1">Dunia / Kerajaan</label>
-                  <select
-                    value={newQ.worldId}
-                    onChange={(e) => setNewQ({ ...newQ, worldId: e.target.value as WorldId })}
-                    className="w-full border border-slate-200 rounded-xl px-3 py-2 bg-slate-50 font-semibold"
-                  >
-                    {worldCatalog.map((w) => (
-                      <option key={w.id} value={w.id}>
-                        {w.emoji} {w.title}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="font-bold block mb-1">Level (Bebas 1..∞)</label>
-                  <input
-                    type="number"
-                    min={1}
-                    value={newQ.level}
-                    onChange={(e) => setNewQ({ ...newQ, level: Math.max(1, Number(e.target.value) || 1) })}
-                    className="w-full border border-slate-200 rounded-xl px-3 py-2 bg-slate-50 font-bold"
-                  />
-                </div>
-                <div>
-                  <label className="font-bold block mb-1">Emoji / Gambar</label>
-                  <input
-                    type="text"
-                    value={newQ.emoji}
-                    onChange={(e) => setNewQ({ ...newQ, emoji: e.target.value })}
-                    placeholder="Contoh: 🍎🍎"
-                    className="w-full border border-slate-200 rounded-xl px-3 py-2 bg-slate-50"
-                  />
-                </div>
-              </div>
-
-              {/* Row 2: Mode Tema, Jenjang, Kelas, Mata Pelajaran */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div>
-                  <label className="font-bold block mb-1">Mode</label>
-                  <select
-                    value={newQ.modeTema}
-                    onChange={(e) => setNewQ({ ...newQ, modeTema: e.target.value as ModeTema })}
-                    className="w-full border border-slate-200 rounded-xl px-3 py-2 bg-slate-50 font-semibold"
-                  >
-                    <option value="BEBAS">🎮 Bebas</option>
-                    <option value="FORMAL">🏫 Formal</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="font-bold block mb-1">Jenjang</label>
-                  <select
-                    value={newQ.jenjang}
-                    onChange={(e) => setNewQ({ ...newQ, jenjang: e.target.value as JenjangSekolah, kelas: 'SEMUA' })}
-                    className="w-full border border-slate-200 rounded-xl px-3 py-2 bg-slate-50 font-semibold"
-                  >
-                    <option value="UMUM">Umum</option>
-                    <option value="TK">TK</option>
-                    <option value="SD">SD</option>
-                    <option value="SMP">SMP</option>
-                    <option value="SMA">SMA</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="font-bold block mb-1">Kelas</label>
-                  <select
-                    value={newQ.kelas}
-                    onChange={(e) => setNewQ({ ...newQ, kelas: e.target.value })}
-                    className="w-full border border-slate-200 rounded-xl px-3 py-2 bg-slate-50 font-semibold"
-                  >
-                    {(KELAS_BY_JENJANG[newQ.jenjang] || ['SEMUA']).map((k) => (
-                      <option key={k} value={k}>{k}</option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="font-bold block mb-1">Mata Pelajaran</label>
-                  <select
-                    value={newQ.mataPelajaran}
-                    onChange={(e) => setNewQ({ ...newQ, mataPelajaran: e.target.value })}
-                    className="w-full border border-slate-200 rounded-xl px-3 py-2 bg-slate-50 font-semibold"
-                  >
-                    {MAPEL_OPTIONS.map((m) => (
-                      <option key={m} value={m}>{m}</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              {/* Pertanyaan */}
-              <div>
-                <label className="font-bold block mb-1">Pertanyaan *</label>
-                <input
-                  type="text"
-                  required
-                  value={newQ.prompt}
-                  onChange={(e) => setNewQ({ ...newQ, prompt: e.target.value })}
-                  placeholder={
-                    newQ.type === 'order'
-                      ? 'Contoh: Urutkan angka dari kecil ke besar!'
-                      : newQ.type === 'match'
-                        ? 'Contoh: Cocokkan hewan dengan makanannya!'
-                        : newQ.type === 'truefalse'
-                          ? 'Contoh: Matahari terbit dari arah barat.'
-                          : 'Contoh: Berapa jumlah 5 + 3?'
-                  }
-                  className="w-full border border-slate-200 rounded-xl px-3 py-2 bg-slate-50"
+                <PromptGeneratorModal
+                  open={promptModalOpen}
+                  onClose={() => setPromptModalOpen(false)}
+                  onProceedToImport={() => {
+                    setPromptModalOpen(false)
+                    setImportModalOpen(true)
+                  }}
                 />
-              </div>
 
-              {/* === INPUT DINAMIS SESUAI TIPE === */}
+                <QuestionImportModal
+                  open={importModalOpen}
+                  questions={questions}
+                  onClose={() => setImportModalOpen(false)}
+                  onImported={setQuestions}
+                />
 
-              {/* Pilihan Ganda / Balon / Multi: 4 opsi */}
-              {(newQ.type === 'choice' || newQ.type === 'balloon' || newQ.type === 'multi') && (
-                <>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {[
-                      { key: 'opt0', label: 'Pilihan A *', required: true },
-                      { key: 'opt1', label: 'Pilihan B *', required: true },
-                      { key: 'opt2', label: 'Pilihan C (opsional)', required: false },
-                      { key: 'opt3', label: 'Pilihan D (opsional)', required: false },
-                    ].map((item) => (
-                      <div key={item.key} className="relative">
-                        <input
-                          type="text"
-                          required={item.required}
-                          placeholder={item.label}
-                          value={(newQ as any)[item.key]}
-                          onChange={(e) => setNewQ({ ...newQ, [item.key]: e.target.value })}
-                          className="w-full border border-slate-200 rounded-xl px-3 py-2 bg-slate-50"
-                        />
-                        {newQ.type === 'multi' && (newQ as any)[item.key].trim() && (
-                          <label className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1 cursor-pointer">
-                            <input
-                              type="checkbox"
-                              checked={newQ.correctIndices.includes(
-                                ['opt0', 'opt1', 'opt2', 'opt3'].indexOf(item.key)
-                              )}
-                              onChange={(e) => {
-                                const idx = ['opt0', 'opt1', 'opt2', 'opt3'].indexOf(item.key)
-                                setNewQ({
-                                  ...newQ,
-                                  correctIndices: e.target.checked
-                                    ? [...newQ.correctIndices, idx]
-                                    : newQ.correctIndices.filter((i) => i !== idx),
-                                })
-                              }}
-                              className="w-4 h-4 accent-emerald-600"
-                            />
-                            <span className="text-[10px] font-bold text-emerald-700">Benar</span>
-                          </label>
-                        )}
-                      </div>
-                    ))}
+                <form
+                  onSubmit={handleAddQuestion}
+                  className="bg-white rounded-3xl border-2 border-slate-200 p-5 space-y-4 text-xs"
+                >
+                  <div className="font-black text-sm text-slate-800 flex items-center gap-1.5">
+                    <Plus size={16} className="text-emerald-600" />
+                    <span>Tambah Soal Baru</span>
                   </div>
 
-                  {/* Jawaban Benar (untuk choice / balloon saja) */}
-                  {(newQ.type === 'choice' || newQ.type === 'balloon') && (
+                  {/* Row 1: Tipe Soal, Dunia, Level, Emoji */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                     <div>
-                      <label className="font-bold block mb-1">Jawaban Benar</label>
+                      <label className="font-bold block mb-1">Tipe Soal</label>
                       <select
-                        value={newQ.correctIndex}
-                        onChange={(e) => setNewQ({ ...newQ, correctIndex: Number(e.target.value) })}
-                        className="w-full sm:w-1/3 border border-slate-200 rounded-xl px-3 py-2 bg-slate-50 font-bold"
+                        value={newQ.type}
+                        onChange={(e) => setNewQ({ ...newQ, type: e.target.value as QuestionType, correctIndices: [], correctIndex: 0 })}
+                        className="w-full border border-slate-200 rounded-xl px-3 py-2 bg-slate-50 font-semibold"
                       >
-                        <option value={0}>Pilihan A</option>
-                        <option value={1}>Pilihan B</option>
-                        <option value={2}>Pilihan C</option>
-                        <option value={3}>Pilihan D</option>
+                        <option value="choice">📝 Pilihan Ganda</option>
+                        <option value="balloon">🎈 Balon</option>
+                        <option value="multi">☑️ Pilih Banyak</option>
+                        <option value="truefalse">✅❌ Benar / Salah</option>
+                        <option value="order">🔢 Mengurutkan</option>
+                        <option value="match">🧩 Memasangkan</option>
                       </select>
                     </div>
-                  )}
-                  {newQ.type === 'multi' && (
-                    <div className="text-[11px] text-indigo-600 font-bold bg-indigo-50 rounded-xl px-3 py-2">
-                      ☑️ Centang kotak &quot;Benar&quot; di samping setiap pilihan yang merupakan jawaban benar (bisa lebih dari satu).
+                    <div>
+                      <label className="font-bold block mb-1">Dunia / Kerajaan</label>
+                      <select
+                        value={newQ.worldId}
+                        onChange={(e) => setNewQ({ ...newQ, worldId: e.target.value as WorldId })}
+                        className="w-full border border-slate-200 rounded-xl px-3 py-2 bg-slate-50 font-semibold"
+                      >
+                        {worldCatalog.map((w) => (
+                          <option key={w.id} value={w.id}>
+                            {w.emoji} {w.title}
+                          </option>
+                        ))}
+                      </select>
                     </div>
-                  )}
-                </>
-              )}
-
-              {/* Benar / Salah */}
-              {newQ.type === 'truefalse' && (
-                <div>
-                  <label className="font-bold block mb-1">Jawaban Benar untuk Pernyataan di Atas</label>
-                  <div className="flex gap-3">
-                    <button
-                      type="button"
-                      onClick={() => setNewQ({ ...newQ, correctIndex: 0 })}
-                      className={`flex-1 py-3 rounded-2xl border-2 font-black text-sm cursor-pointer transition ${
-                        newQ.correctIndex === 0
-                          ? 'bg-emerald-100 border-emerald-500 text-emerald-900'
-                          : 'bg-slate-50 border-slate-200 text-slate-500 hover:bg-emerald-50'
-                      }`}
-                    >
-                      ✅ Benar
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setNewQ({ ...newQ, correctIndex: 1 })}
-                      className={`flex-1 py-3 rounded-2xl border-2 font-black text-sm cursor-pointer transition ${
-                        newQ.correctIndex === 1
-                          ? 'bg-rose-100 border-rose-500 text-rose-900'
-                          : 'bg-slate-50 border-slate-200 text-slate-500 hover:bg-rose-50'
-                      }`}
-                    >
-                      ❌ Salah
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* Mengurutkan */}
-              {newQ.type === 'order' && (
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <label className="font-bold">Item Urutan (urutan benar dari atas ke bawah) *</label>
-                    <button
-                      type="button"
-                      onClick={() => setNewQ({ ...newQ, orderItems: [...newQ.orderItems, ''] })}
-                      className="px-2 py-1 rounded-lg bg-sky-100 text-sky-700 font-bold text-[10px] cursor-pointer hover:bg-sky-200"
-                    >
-                      + Tambah Item
-                    </button>
-                  </div>
-                  {newQ.orderItems.map((item, idx) => (
-                    <div key={idx} className="flex items-center gap-2">
-                      <span className="w-6 h-6 rounded-lg bg-sky-100 text-sky-800 font-black text-[10px] flex items-center justify-center shrink-0">
-                        {idx + 1}
-                      </span>
+                    <div>
+                      <label className="font-bold block mb-1">Level (Bebas 1..∞)</label>
+                      <input
+                        type="number"
+                        min={1}
+                        value={newQ.level}
+                        onChange={(e) => setNewQ({ ...newQ, level: Math.max(1, Number(e.target.value) || 1) })}
+                        className="w-full border border-slate-200 rounded-xl px-3 py-2 bg-slate-50 font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="font-bold block mb-1">Emoji / Gambar</label>
                       <input
                         type="text"
-                        required={idx < 2}
-                        value={item}
-                        onChange={(e) => {
-                          const next = [...newQ.orderItems]
-                          next[idx] = e.target.value
-                          setNewQ({ ...newQ, orderItems: next })
-                        }}
-                        placeholder={`Item ke-${idx + 1}${idx < 2 ? ' *' : ' (opsional)'}`}
-                        className="flex-1 border border-slate-200 rounded-xl px-3 py-2 bg-slate-50"
+                        value={newQ.emoji}
+                        onChange={(e) => setNewQ({ ...newQ, emoji: e.target.value })}
+                        placeholder="Contoh: 🍎🍎"
+                        className="w-full border border-slate-200 rounded-xl px-3 py-2 bg-slate-50"
                       />
-                      {newQ.orderItems.length > 2 && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const next = newQ.orderItems.filter((_, i) => i !== idx)
-                            setNewQ({ ...newQ, orderItems: next })
-                          }}
-                          className="p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg cursor-pointer"
-                        >
-                          <Trash2 size={13} />
-                        </button>
-                      )}
                     </div>
-                  ))}
-                  <div className="text-[11px] text-sky-600 font-bold bg-sky-50 rounded-xl px-3 py-2">
-                    🔢 Masukkan item dalam urutan yang BENAR. Saat bermain, item akan diacak dan anak harus menyusun ulang.
                   </div>
-                </div>
-              )}
 
-              {/* Memasangkan */}
-              {newQ.type === 'match' && (
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <label className="font-bold">Pasangan Kiri ↔ Kanan *</label>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setNewQ({ ...newQ, matchPairs: [...newQ.matchPairs, { left: '', right: '' }] })
+                  {/* Row 2: Mode Tema, Jenjang, Kelas, Mata Pelajaran */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    <div>
+                      <label className="font-bold block mb-1">Mode</label>
+                      <select
+                        value={newQ.modeTema}
+                        onChange={(e) => setNewQ({ ...newQ, modeTema: e.target.value as ModeTema })}
+                        className="w-full border border-slate-200 rounded-xl px-3 py-2 bg-slate-50 font-semibold"
+                      >
+                        <option value="BEBAS">🎮 Bebas</option>
+                        <option value="FORMAL">🏫 Formal</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="font-bold block mb-1">Jenjang</label>
+                      <select
+                        value={newQ.jenjang}
+                        onChange={(e) => setNewQ({ ...newQ, jenjang: e.target.value as JenjangSekolah, kelas: 'SEMUA' })}
+                        className="w-full border border-slate-200 rounded-xl px-3 py-2 bg-slate-50 font-semibold"
+                      >
+                        <option value="UMUM">Umum</option>
+                        <option value="TK">TK</option>
+                        <option value="SD">SD</option>
+                        <option value="SMP">SMP</option>
+                        <option value="SMA">SMA</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="font-bold block mb-1">Kelas</label>
+                      <select
+                        value={newQ.kelas}
+                        onChange={(e) => setNewQ({ ...newQ, kelas: e.target.value })}
+                        className="w-full border border-slate-200 rounded-xl px-3 py-2 bg-slate-50 font-semibold"
+                      >
+                        {(KELAS_BY_JENJANG[newQ.jenjang] || ['SEMUA']).map((k) => (
+                          <option key={k} value={k}>{k}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="font-bold block mb-1">Mata Pelajaran</label>
+                      <select
+                        value={newQ.mataPelajaran}
+                        onChange={(e) => setNewQ({ ...newQ, mataPelajaran: e.target.value })}
+                        className="w-full border border-slate-200 rounded-xl px-3 py-2 bg-slate-50 font-semibold"
+                      >
+                        {MAPEL_OPTIONS.map((m) => (
+                          <option key={m} value={m}>{m}</option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  {/* Pertanyaan */}
+                  <div>
+                    <label className="font-bold block mb-1">Pertanyaan *</label>
+                    <input
+                      type="text"
+                      required
+                      value={newQ.prompt}
+                      onChange={(e) => setNewQ({ ...newQ, prompt: e.target.value })}
+                      placeholder={
+                        newQ.type === 'order'
+                          ? 'Contoh: Urutkan angka dari kecil ke besar!'
+                          : newQ.type === 'match'
+                            ? 'Contoh: Cocokkan hewan dengan makanannya!'
+                            : newQ.type === 'truefalse'
+                              ? 'Contoh: Matahari terbit dari arah barat.'
+                              : 'Contoh: Berapa jumlah 5 + 3?'
                       }
-                      className="px-2 py-1 rounded-lg bg-amber-100 text-amber-700 font-bold text-[10px] cursor-pointer hover:bg-amber-200"
-                    >
-                      + Tambah Pasangan
-                    </button>
+                      className="w-full border border-slate-200 rounded-xl px-3 py-2 bg-slate-50"
+                    />
                   </div>
-                  {newQ.matchPairs.map((pair, idx) => (
-                    <div key={idx} className="flex items-center gap-2">
-                      <span className="w-5 h-5 rounded bg-amber-100 text-amber-800 font-black text-[10px] flex items-center justify-center shrink-0">
-                        {idx + 1}
-                      </span>
-                      <input
-                        type="text"
-                        required={idx < 2}
-                        value={pair.left}
-                        onChange={(e) => {
-                          const next = [...newQ.matchPairs]
-                          next[idx] = { ...next[idx], left: e.target.value }
-                          setNewQ({ ...newQ, matchPairs: next })
-                        }}
-                        placeholder={`Kiri ${idx + 1} (mis: 🐝)`}
-                        className="flex-1 border border-slate-200 rounded-xl px-3 py-2 bg-slate-50"
-                      />
-                      <span className="text-slate-400 font-black">↔</span>
-                      <input
-                        type="text"
-                        required={idx < 2}
-                        value={pair.right}
-                        onChange={(e) => {
-                          const next = [...newQ.matchPairs]
-                          next[idx] = { ...next[idx], right: e.target.value }
-                          setNewQ({ ...newQ, matchPairs: next })
-                        }}
-                        placeholder={`Kanan ${idx + 1} (mis: Lebah)`}
-                        className="flex-1 border border-slate-200 rounded-xl px-3 py-2 bg-slate-50"
-                      />
-                      {newQ.matchPairs.length > 2 && (
+
+                  {/* === INPUT DINAMIS SESUAI TIPE === */}
+
+                  {/* Pilihan Ganda / Balon / Multi: 4 opsi */}
+                  {(newQ.type === 'choice' || newQ.type === 'balloon' || newQ.type === 'multi') && (
+                    <>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {[
+                          { key: 'opt0', label: 'Pilihan A *', required: true },
+                          { key: 'opt1', label: 'Pilihan B *', required: true },
+                          { key: 'opt2', label: 'Pilihan C (opsional)', required: false },
+                          { key: 'opt3', label: 'Pilihan D (opsional)', required: false },
+                        ].map((item) => (
+                          <div key={item.key} className="relative">
+                            <input
+                              type="text"
+                              required={item.required}
+                              placeholder={item.label}
+                              value={(newQ as any)[item.key]}
+                              onChange={(e) => setNewQ({ ...newQ, [item.key]: e.target.value })}
+                              className="w-full border border-slate-200 rounded-xl px-3 py-2 bg-slate-50"
+                            />
+                            {newQ.type === 'multi' && (newQ as any)[item.key].trim() && (
+                              <label className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={newQ.correctIndices.includes(
+                                    ['opt0', 'opt1', 'opt2', 'opt3'].indexOf(item.key)
+                                  )}
+                                  onChange={(e) => {
+                                    const idx = ['opt0', 'opt1', 'opt2', 'opt3'].indexOf(item.key)
+                                    setNewQ({
+                                      ...newQ,
+                                      correctIndices: e.target.checked
+                                        ? [...newQ.correctIndices, idx]
+                                        : newQ.correctIndices.filter((i) => i !== idx),
+                                    })
+                                  }}
+                                  className="w-4 h-4 accent-emerald-600"
+                                />
+                                <span className="text-[10px] font-bold text-emerald-700">Benar</span>
+                              </label>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+
+                      {/* Jawaban Benar (untuk choice / balloon saja) */}
+                      {(newQ.type === 'choice' || newQ.type === 'balloon') && (
+                        <div>
+                          <label className="font-bold block mb-1">Jawaban Benar</label>
+                          <select
+                            value={newQ.correctIndex}
+                            onChange={(e) => setNewQ({ ...newQ, correctIndex: Number(e.target.value) })}
+                            className="w-full sm:w-1/3 border border-slate-200 rounded-xl px-3 py-2 bg-slate-50 font-bold"
+                          >
+                            <option value={0}>Pilihan A</option>
+                            <option value={1}>Pilihan B</option>
+                            <option value={2}>Pilihan C</option>
+                            <option value={3}>Pilihan D</option>
+                          </select>
+                        </div>
+                      )}
+                      {newQ.type === 'multi' && (
+                        <div className="text-[11px] text-indigo-600 font-bold bg-indigo-50 rounded-xl px-3 py-2">
+                          ☑️ Centang kotak &quot;Benar&quot; di samping setiap pilihan yang merupakan jawaban benar (bisa lebih dari satu).
+                        </div>
+                      )}
+                    </>
+                  )}
+
+                  {/* Benar / Salah */}
+                  {newQ.type === 'truefalse' && (
+                    <div>
+                      <label className="font-bold block mb-1">Jawaban Benar untuk Pernyataan di Atas</label>
+                      <div className="flex gap-3">
                         <button
                           type="button"
-                          onClick={() => {
-                            const next = newQ.matchPairs.filter((_, i) => i !== idx)
-                            setNewQ({ ...newQ, matchPairs: next })
-                          }}
-                          className="p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg cursor-pointer"
+                          onClick={() => setNewQ({ ...newQ, correctIndex: 0 })}
+                          className={`flex-1 py-3 rounded-2xl border-2 font-black text-sm cursor-pointer transition ${newQ.correctIndex === 0
+                              ? 'bg-emerald-100 border-emerald-500 text-emerald-900'
+                              : 'bg-slate-50 border-slate-200 text-slate-500 hover:bg-emerald-50'
+                            }`}
                         >
-                          <Trash2 size={13} />
+                          ✅ Benar
                         </button>
-                      )}
+                        <button
+                          type="button"
+                          onClick={() => setNewQ({ ...newQ, correctIndex: 1 })}
+                          className={`flex-1 py-3 rounded-2xl border-2 font-black text-sm cursor-pointer transition ${newQ.correctIndex === 1
+                              ? 'bg-rose-100 border-rose-500 text-rose-900'
+                              : 'bg-slate-50 border-slate-200 text-slate-500 hover:bg-rose-50'
+                            }`}
+                        >
+                          ❌ Salah
+                        </button>
+                      </div>
                     </div>
-                  ))}
-                  <div className="text-[11px] text-amber-600 font-bold bg-amber-50 rounded-xl px-3 py-2">
-                    🧩 Masukkan pasangan yang benar. Saat bermain, posisi kanan akan diacak.
+                  )}
+
+                  {/* Mengurutkan */}
+                  {newQ.type === 'order' && (
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between">
+                        <label className="font-bold">Item Urutan (urutan benar dari atas ke bawah) *</label>
+                        <button
+                          type="button"
+                          onClick={() => setNewQ({ ...newQ, orderItems: [...newQ.orderItems, ''] })}
+                          className="px-2 py-1 rounded-lg bg-sky-100 text-sky-700 font-bold text-[10px] cursor-pointer hover:bg-sky-200"
+                        >
+                          + Tambah Item
+                        </button>
+                      </div>
+                      {newQ.orderItems.map((item, idx) => (
+                        <div key={idx} className="flex items-center gap-2">
+                          <span className="w-6 h-6 rounded-lg bg-sky-100 text-sky-800 font-black text-[10px] flex items-center justify-center shrink-0">
+                            {idx + 1}
+                          </span>
+                          <input
+                            type="text"
+                            required={idx < 2}
+                            value={item}
+                            onChange={(e) => {
+                              const next = [...newQ.orderItems]
+                              next[idx] = e.target.value
+                              setNewQ({ ...newQ, orderItems: next })
+                            }}
+                            placeholder={`Item ke-${idx + 1}${idx < 2 ? ' *' : ' (opsional)'}`}
+                            className="flex-1 border border-slate-200 rounded-xl px-3 py-2 bg-slate-50"
+                          />
+                          {newQ.orderItems.length > 2 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const next = newQ.orderItems.filter((_, i) => i !== idx)
+                                setNewQ({ ...newQ, orderItems: next })
+                              }}
+                              className="p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg cursor-pointer"
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                      <div className="text-[11px] text-sky-600 font-bold bg-sky-50 rounded-xl px-3 py-2">
+                        🔢 Masukkan item dalam urutan yang BENAR. Saat bermain, item akan diacak dan anak harus menyusun ulang.
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Memasangkan */}
+                  {newQ.type === 'match' && (
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between">
+                        <label className="font-bold">Pasangan Kiri ↔ Kanan *</label>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setNewQ({ ...newQ, matchPairs: [...newQ.matchPairs, { left: '', right: '' }] })
+                          }
+                          className="px-2 py-1 rounded-lg bg-amber-100 text-amber-700 font-bold text-[10px] cursor-pointer hover:bg-amber-200"
+                        >
+                          + Tambah Pasangan
+                        </button>
+                      </div>
+                      {newQ.matchPairs.map((pair, idx) => (
+                        <div key={idx} className="flex items-center gap-2">
+                          <span className="w-5 h-5 rounded bg-amber-100 text-amber-800 font-black text-[10px] flex items-center justify-center shrink-0">
+                            {idx + 1}
+                          </span>
+                          <input
+                            type="text"
+                            required={idx < 2}
+                            value={pair.left}
+                            onChange={(e) => {
+                              const next = [...newQ.matchPairs]
+                              next[idx] = { ...next[idx], left: e.target.value }
+                              setNewQ({ ...newQ, matchPairs: next })
+                            }}
+                            placeholder={`Kiri ${idx + 1} (mis: 🐝)`}
+                            className="flex-1 border border-slate-200 rounded-xl px-3 py-2 bg-slate-50"
+                          />
+                          <span className="text-slate-400 font-black">↔</span>
+                          <input
+                            type="text"
+                            required={idx < 2}
+                            value={pair.right}
+                            onChange={(e) => {
+                              const next = [...newQ.matchPairs]
+                              next[idx] = { ...next[idx], right: e.target.value }
+                              setNewQ({ ...newQ, matchPairs: next })
+                            }}
+                            placeholder={`Kanan ${idx + 1} (mis: Lebah)`}
+                            className="flex-1 border border-slate-200 rounded-xl px-3 py-2 bg-slate-50"
+                          />
+                          {newQ.matchPairs.length > 2 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const next = newQ.matchPairs.filter((_, i) => i !== idx)
+                                setNewQ({ ...newQ, matchPairs: next })
+                              }}
+                              className="p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg cursor-pointer"
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                      <div className="text-[11px] text-amber-600 font-bold bg-amber-50 rounded-xl px-3 py-2">
+                        🧩 Masukkan pasangan yang benar. Saat bermain, posisi kanan akan diacak.
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Penjelasan */}
+                  <div>
+                    <label className="font-bold block mb-1">Penjelasan Singkat</label>
+                    <input
+                      type="text"
+                      value={newQ.explanation}
+                      onChange={(e) => setNewQ({ ...newQ, explanation: e.target.value })}
+                      placeholder="Contoh: 5 + 3 = 8!"
+                      className="w-full border border-slate-200 rounded-xl px-3 py-2 bg-slate-50"
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-extrabold cursor-pointer"
+                  >
+                    + Simpan Soal
+                  </button>
+                </form>
+
+                <div className="bg-white rounded-3xl border-2 border-slate-200 p-5 space-y-3">
+                  <div className="font-black text-sm text-slate-800">
+                    Total Soal Tersimpan: {questions.length}
+                  </div>
+                  <div className="space-y-2 max-h-96 overflow-y-auto pr-1">
+                    {questions.map((q) => (
+                      <div
+                        key={q.id}
+                        className="p-3 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-3 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-bold text-slate-800 truncate">
+                            {q.emoji} {q.prompt}
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            {q.worldId} • Level {q.level} • {
+                              q.type === 'choice' ? '📝 Pilihan Ganda' :
+                                q.type === 'balloon' ? '🎈 Balon' :
+                                  q.type === 'multi' ? '☑️ Pilih Banyak' :
+                                    q.type === 'truefalse' ? '✅❌ Benar/Salah' :
+                                      q.type === 'order' ? '🔢 Mengurutkan' :
+                                        q.type === 'match' ? '🧩 Memasangkan' : q.type || 'choice'
+                            }
+                            {q.jenjang && q.jenjang !== 'UMUM' && ` • ${q.jenjang}`}
+                            {q.kelas && q.kelas !== 'SEMUA' && ` (${q.kelas})`}
+                            {q.mataPelajaran && q.mataPelajaran !== 'Umum' && ` • ${q.mataPelajaran}`}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteQuestion(q.id)}
+                          className="p-2 text-rose-600 hover:bg-rose-50 rounded-xl cursor-pointer shrink-0"
+                          title="Hapus soal"
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                    ))}
                   </div>
                 </div>
-              )}
-
-              {/* Penjelasan */}
-              <div>
-                <label className="font-bold block mb-1">Penjelasan Singkat</label>
-                <input
-                  type="text"
-                  value={newQ.explanation}
-                  onChange={(e) => setNewQ({ ...newQ, explanation: e.target.value })}
-                  placeholder="Contoh: 5 + 3 = 8!"
-                  className="w-full border border-slate-200 rounded-xl px-3 py-2 bg-slate-50"
-                />
               </div>
-
-              <button
-                type="submit"
-                className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-extrabold cursor-pointer"
-              >
-                + Simpan Soal
-              </button>
-            </form>
-
-            <div className="bg-white rounded-3xl border-2 border-slate-200 p-5 space-y-3">
-              <div className="font-black text-sm text-slate-800">
-                Total Soal Tersimpan: {questions.length}
-              </div>
-              <div className="space-y-2 max-h-96 overflow-y-auto pr-1">
-                {questions.map((q) => (
-                  <div
-                    key={q.id}
-                    className="p-3 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-3 text-xs"
-                  >
-                    <div className="min-w-0">
-                      <div className="font-bold text-slate-800 truncate">
-                        {q.emoji} {q.prompt}
-                      </div>
-                      <div className="text-[11px] text-slate-500">
-                        {q.worldId} • Level {q.level} • {
-                          q.type === 'choice' ? '📝 Pilihan Ganda' :
-                          q.type === 'balloon' ? '🎈 Balon' :
-                          q.type === 'multi' ? '☑️ Pilih Banyak' :
-                          q.type === 'truefalse' ? '✅❌ Benar/Salah' :
-                          q.type === 'order' ? '🔢 Mengurutkan' :
-                          q.type === 'match' ? '🧩 Memasangkan' : q.type || 'choice'
-                        }
-                        {q.jenjang && q.jenjang !== 'UMUM' && ` • ${q.jenjang}`}
-                        {q.kelas && q.kelas !== 'SEMUA' && ` (${q.kelas})`}
-                        {q.mataPelajaran && q.mataPelajaran !== 'Umum' && ` • ${q.mataPelajaran}`}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteQuestion(q.id)}
-                      className="p-2 text-rose-600 hover:bg-rose-50 rounded-xl cursor-pointer shrink-0"
-                      title="Hapus soal"
-                    >
-                      <Trash2 size={15} />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        )}
+            )}
           </>
         )}
       </main>

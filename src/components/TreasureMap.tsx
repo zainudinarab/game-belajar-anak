@@ -1,11 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, CheckCircle2, Lock, Sparkles } from 'lucide-react'
+import { ArrowLeft, Lock, Sparkles, Star } from 'lucide-react'
 import type { Question, WorldInfo } from '../data/questions'
 
 interface TreasureMapProps {
   world: WorldInfo
   questions: Question[]
   completedLevels: string[]
+  levelStars?: Record<string, number>
   claimedChests: string[]
   petEmoji: string
   activeMapelLabel?: string
@@ -21,6 +22,7 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({
   world,
   questions,
   completedLevels,
+  levelStars = {},
   claimedChests,
   petEmoji,
   activeMapelLabel,
@@ -58,6 +60,15 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({
     levels.length > 0 && levels.every((lvl) => completedLevels.includes(`${world.id}-${lvl}`))
   const chestClaimed = claimedChests.includes(world.id)
 
+  const getStarsForLevel = (lvl: number) => {
+    const key = `${world.id}-${lvl}`
+    if (typeof levelStars[key] === 'number') return levelStars[key]
+    return completedLevels.includes(key) ? 3 : 0
+  }
+
+  const totalWorldStars = levels.reduce((sum, lvl) => sum + getStarsForLevel(lvl), 0)
+  const maxWorldStars = levels.length * 3
+
   return (
     <div className="max-w-3xl mx-auto space-y-5 animate-pop">
       {/* Top Bar */}
@@ -71,10 +82,18 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({
           <span>Semua Dunia</span>
         </button>
 
-        <div className={`px-4 py-1.5 rounded-2xl font-black text-xs ${world.badgeBg}`}>
-          {world.emoji} {world.title}
-          {activeMapelLabel && activeMapelLabel !== 'ALL' ? ` • ${activeMapelLabel}` : ''}
-          {' '}({levels.length} Level)
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="px-3.5 py-1.5 rounded-2xl bg-amber-100 border border-amber-300 text-amber-900 font-black text-xs flex items-center gap-1">
+            <Star size={14} className="fill-amber-400 text-amber-500" />
+            <span>
+              {totalWorldStars} / {maxWorldStars} Bintang Pulau
+            </span>
+          </div>
+          <div className={`px-4 py-1.5 rounded-2xl font-black text-xs ${world.badgeBg}`}>
+            {world.emoji} {world.title}
+            {activeMapelLabel && activeMapelLabel !== 'ALL' ? ` • ${activeMapelLabel}` : ''}
+            {' '}({levels.length} Level)
+          </div>
         </div>
       </div>
 
@@ -147,6 +166,7 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({
             {chapterLevels.map((lvl, localIdx) => {
               const globalIdx = chapter * LEVELS_PER_CHAPTER + localIdx
               const done = completedLevels.includes(`${world.id}-${lvl}`)
+              const islandStars = getStarsForLevel(lvl)
               const unlocked =
                 globalIdx === 0 ||
                 completedLevels.includes(`${world.id}-${levels[globalIdx - 1]}`)
@@ -175,7 +195,7 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({
                     )}
 
                     <div
-                      className={`w-56 sm:w-64 p-4 rounded-3xl border-4 flex items-center gap-3.5 shadow-md transition ${
+                      className={`w-64 sm:w-72 p-4 rounded-3xl border-4 flex items-center gap-3.5 shadow-md transition ${
                         done
                           ? 'bg-emerald-500 border-emerald-200 text-white'
                           : isCurrent
@@ -194,19 +214,41 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({
                       >
                         {!unlocked ? <Lock size={22} /> : ISLAND_DECOR[globalIdx % ISLAND_DECOR.length]}
                       </div>
-                      <div className="text-left flex-1">
+                      <div className="text-left flex-1 min-w-0">
                         <div className="font-black text-base leading-tight">
                           Pulau {lvl} {globalIdx === levels.length - 1 ? '(Boss)' : ''}
                         </div>
-                        <div className="text-[11px] font-bold opacity-85 mt-0.5">
+                        <div className="text-[11px] font-bold opacity-90 mt-0.5 truncate">
                           {done
-                            ? 'Sudah Selesai ⭐'
+                            ? islandStars >= 3
+                              ? 'Sempurna • 3/3 ⭐'
+                              : `Benar Sebagian (${islandStars}/3 ⭐) • Ulang?`
                             : unlocked
                               ? `${qCount} Tantangan • Klik Main!`
                               : 'Terkunci'}
                         </div>
+                        {/* 3 Slot Bintang Setiap Pulau */}
+                        <div className="flex items-center gap-1 mt-1.5">
+                          {[1, 2, 3].map((slot) => {
+                            const lit = slot <= islandStars
+                            return (
+                              <Star
+                                key={slot}
+                                size={16}
+                                className={
+                                  lit
+                                    ? 'fill-amber-300 text-amber-400 drop-shadow-2xs'
+                                    : done
+                                      ? 'fill-emerald-700/40 text-emerald-100/60'
+                                      : isCurrent
+                                        ? 'fill-amber-200/70 text-amber-700/40'
+                                        : 'fill-slate-300/60 text-slate-400/60'
+                                }
+                              />
+                            )
+                          })}
+                        </div>
                       </div>
-                      {done && <CheckCircle2 size={22} className="text-white shrink-0" />}
                     </div>
                   </button>
 

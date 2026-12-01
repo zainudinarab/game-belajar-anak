@@ -185,6 +185,7 @@ interface ChildHomeHubProps {
   stars: number
   bestStreak: number
   completedLevels: string[]
+  levelStars?: Record<string, number>
   petId: string
   petXp: number
   petBounce: boolean
@@ -209,6 +210,7 @@ export const ChildHomeHub: React.FC<ChildHomeHubProps> = ({
   stars,
   bestStreak,
   completedLevels,
+  levelStars = {},
   petId,
   petXp,
   petBounce,
@@ -691,7 +693,9 @@ export const ChildHomeHub: React.FC<ChildHomeHubProps> = ({
                         {levels.length > 0 && (
                           <div className="flex flex-wrap items-center gap-1.5">
                             {levels.slice(0, 6).map((lvl) => {
-                              const done = completedLevels.includes(`${w.id}-${lvl}`)
+                              const key = `${w.id}-${lvl}`
+                              const done = completedLevels.includes(key)
+                              const st = typeof levelStars[key] === 'number' ? levelStars[key] : done ? 3 : 0
                               return (
                                 <span
                                   key={lvl}
@@ -701,7 +705,7 @@ export const ChildHomeHub: React.FC<ChildHomeHubProps> = ({
                                       : 'bg-amber-50 text-amber-800 border border-amber-200'
                                   }`}
                                 >
-                                  {done ? '⭐' : '🏝️'} Pulau {lvl}
+                                  {done ? '⭐'.repeat(st) + '☆'.repeat(Math.max(0, 3 - st)) : '🏝️'} Pulau {lvl}
                                 </span>
                               )
                             })}

@@ -76,6 +76,7 @@ export interface ApiUser {
   pet_id: string
   pet_xp: number
   completed_levels: string
+  level_stars?: string
   claimed_chests: string
   unlocked_stickers: string
 }
@@ -179,6 +180,7 @@ export const gameApi = {
     pet_id: string
     pet_xp: number
     completed_levels: string
+    level_stars?: string
     claimed_chests: string
     unlocked_stickers: string
   }) =>

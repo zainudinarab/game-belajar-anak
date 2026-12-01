@@ -67,6 +67,7 @@ type User struct {
 	PetID              string    `gorm:"size:30;default:'cat'" json:"pet_id"`
 	PetXP              int       `gorm:"default:0" json:"pet_xp"`
 	CompletedLevels    string    `gorm:"type:text;default:'[]'" json:"completed_levels"`
+	LevelStars         string    `gorm:"type:text;default:'{}'" json:"level_stars"`
 	ClaimedChests      string    `gorm:"type:text;default:'[]'" json:"claimed_chests"`
 	UnlockedStickers   string    `gorm:"type:text;default:'[]'" json:"unlocked_stickers"`
 	CreatedAt          time.Time `json:"created_at"`
